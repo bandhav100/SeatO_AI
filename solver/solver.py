@@ -48,7 +48,7 @@ class SolveResult:
     hard_violations: list[str] = field(default_factory=list)
 
 
-def _map_cp_status(cp_status: int) -> PlanStatus:
+def _map_cp_status(cp_status: Any) -> PlanStatus:
     if cp_status == cp_model.OPTIMAL:
         return "OPTIMAL"
     if cp_status == cp_model.FEASIBLE:
@@ -455,7 +455,7 @@ def diagnose_conflicts(
     solver.parameters.num_search_workers = 1
 
     status = solver.solve(model)
-    if status != cp_model.INFEASIBLE:
+    if _map_cp_status(status) != "INFEASIBLE":
         return [
             ConflictItem(
                 code="UNRESOLVED_INFEASIBILITY",
