@@ -19,7 +19,9 @@ import { auditPlanSnapshot, seatManualGuestInMock } from '../utils/seating';
  * Default to local mock mode so the demo runs standalone without deployed AWS infra.
  * Set USE_MOCK = false and configure VITE_API_URL at build/runtime to connect to API Gateway.
  */
-export const USE_MOCK = true;
+// export const USE_MOCK = true;
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+export const EVENT_ID = import.meta.env.VITE_EVENT_ID || 'shaadi-2026';
 
 export const POLL_INTERVAL_MS = 750;
 
