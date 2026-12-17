@@ -1,14 +1,46 @@
-name: CI
+name: Solver CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/solver]
+    paths:
+      - "solver/**"
+      - "shared/**"
+      - ".github/workflows/ci.yml"
   pull_request:
-    branches: [main]
+    paths:
+      - "solver/**"
+      - "shared/**"
+      - ".github/workflows/ci.yml"
 
 jobs:
-  placeholder:
+  solver-checks:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: solver
+
     steps:
-      - uses: actions/checkout@v4
-      - run: echo "CI placeholder"
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "solver/pyproject.toml"
+
+      - name: Install solver and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Type-check with mypy --strict
+        run: mypy --strict .
+
+      - name: Run pytest
+        run: pytest

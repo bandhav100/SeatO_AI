@@ -1,1 +1,5 @@
-# Solver Python dependencies
+# Pinned runtime dependencies for AWS Lambda (python:3.12 ECR container image)
+# Note: solver.py enforces cp_model_presolve = False during MUS diagnosis as a
+# safeguard against OR-Tools Issue #5141.
+ortools==9.11.4210
+boto3==1.35.90

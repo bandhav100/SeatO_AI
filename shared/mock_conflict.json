@@ -1,1 +1,56 @@
-{}
+{
+  "event_id": "shaadi-2026",
+  "plan_id": "PLAN#IMPOSSIBLE#mock003",
+  "parent_plan_id": "PLAN#RSVP#mock002",
+  "execution_arn": "arn:aws:states:ap-south-1:000000000000:execution:shaadi:mock-impossible",
+  "status": "INFEASIBLE",
+  "mode": "impossible",
+  "solve_ms": 0,
+  "hard_violations": 3,
+  "family_splits": 0,
+  "warm_seat_pct": 0.0,
+  "moved_count": 0,
+  "naive_comparison": null,
+  "assignments": {},
+  "moved": [],
+  "conflicts": [
+    {
+      "code": "KEEP_APART_CONFLICT",
+      "label": "Keep-apart rule between Prakash Luthra (VIP) (G407) and Devendra Luthra (VIP) (G408).",
+      "guest_ids": [
+        "G407",
+        "G408"
+      ],
+      "table_ids": [],
+      "rule_key": "relax_keep_apart:G407_G408"
+    },
+    {
+      "code": "LOCKED_TABLE_PIN",
+      "label": "Prakash Luthra (VIP) (G407) is locked to Table 41 (Overflow Heater) (T41).",
+      "guest_ids": [
+        "G407"
+      ],
+      "table_ids": [
+        "T41"
+      ],
+      "rule_key": null
+    },
+    {
+      "code": "LOCKED_TABLE_PIN",
+      "label": "Devendra Luthra (VIP) (G408) is locked to Table 41 (Overflow Heater) (T41).",
+      "guest_ids": [
+        "G408"
+      ],
+      "table_ids": [
+        "T41"
+      ],
+      "rule_key": null
+    }
+  ],
+  "suggested_relaxation": {
+    "rule_key": "relax_keep_apart:G407_G408",
+    "label": "Relax keep-apart rule (G407_G408)",
+    "impact_summary": "Keep-apart rule between Prakash Luthra (VIP) (G407) and Devendra Luthra (VIP) (G408)."
+  },
+  "created_at": "2026-12-17T13:10:25.039997Z"
+}
