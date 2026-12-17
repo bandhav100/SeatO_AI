@@ -194,13 +194,63 @@ Resources:
       Environment:
         Variables:
           JOBS_TABLE: !Ref JobsTable
+          VENUES_TABLE: ShaadiVenues
+          GUESTS_TABLE: ShaadiGuests
+          PLANS_TABLE: ShaadiPlans
           STATE_MACHINE_ARN: !Ref SeatOStateMachine
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref JobsTable
+        - DynamoDBCrudPolicy:
+            TableName: ShaadiVenues
+        - DynamoDBCrudPolicy:
+            TableName: ShaadiGuests
+        - DynamoDBCrudPolicy:
+            TableName: ShaadiPlans
         - StepFunctionsExecutionPolicy:
             StateMachineName: !GetAtt SeatOStateMachine.Name
+        - Statement:
+            - Effect: Allow
+              Action:
+                - states:DescribeExecution
+                - states:GetExecutionHistory
+              Resource: "*"
       Events:
+        GetState:
+          Type: HttpApi
+          Properties:
+            Path: /state
+            Method: GET
+        PostSolve:
+          Type: HttpApi
+          Properties:
+            Path: /solve
+            Method: POST
+        PostRsvp:
+          Type: HttpApi
+          Properties:
+            Path: /rsvp
+            Method: POST
+        PostForceImpossible:
+          Type: HttpApi
+          Properties:
+            Path: /force-impossible
+            Method: POST
+        PostRelax:
+          Type: HttpApi
+          Properties:
+            Path: /relax
+            Method: POST
+        GetExecution:
+          Type: HttpApi
+          Properties:
+            Path: /execution
+            Method: GET
+        PostReset:
+          Type: HttpApi
+          Properties:
+            Path: /reset
+            Method: POST
         SubmitJob:
           Type: HttpApi
           Properties:
