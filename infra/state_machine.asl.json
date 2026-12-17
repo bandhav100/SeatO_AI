@@ -1,1 +1,78 @@
-{}
+﻿{
+  "Comment": "SeatO_AI Async Seating Optimization Workflow",
+  "StartAt": "MarkJobRunning",
+  "States": {
+    "MarkJobRunning": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${JobsTableName}",
+        "Key": {
+          "jobId": { "S.$": "$.jobId" }
+        },
+        "UpdateExpression": "SET #s = :status",
+        "ExpressionAttributeNames": {
+          "#s": "status"
+        },
+        "ExpressionAttributeValues": {
+          ":status": { "S": "RUNNING" }
+        }
+      },
+      "ResultPath": null,
+      "Next": "ValidateConstraints"
+    },
+    "ValidateConstraints": {
+      "Type": "Task",
+      "Resource": "${ValidateConstraintsArn}",
+      "ResultPath": "$.validation",
+      "Next": "SolveSeating"
+    },
+    "SolveSeating": {
+      "Type": "Task",
+      "Resource": "${SolveSeatingArn}",
+      "ResultPath": "$.solve",
+      "Next": "CheckFeasibility"
+    },
+    "CheckFeasibility": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.solve.status",
+          "StringEquals": "INFEASIBLE",
+          "Next": "DiagnoseAndRelax"
+        }
+      ],
+      "Default": "ComputeDiffAndSave"
+    },
+    "DiagnoseAndRelax": {
+      "Type": "Task",
+      "Resource": "${DiagnoseAndRelaxArn}",
+      "ResultPath": "$.diagnose",
+      "Next": "ComputeDiffAndSave"
+    },
+    "ComputeDiffAndSave": {
+      "Type": "Task",
+      "Resource": "${ComputeDiffAndSaveArn}",
+      "ResultPath": "$.diff",
+      "Next": "MarkJobCompleted"
+    },
+    "MarkJobCompleted": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${JobsTableName}",
+        "Key": {
+          "jobId": { "S.$": "$.jobId" }
+        },
+        "UpdateExpression": "SET #s = :status",
+        "ExpressionAttributeNames": {
+          "#s": "status"
+        },
+        "ExpressionAttributeValues": {
+          ":status": { "S": "COMPLETED" }
+        }
+      },
+      "End": true
+    }
+  }
+}

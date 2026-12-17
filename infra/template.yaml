@@ -1,3 +1,224 @@
-AWSTemplateFormatVersion: '2010-09-09'
+﻿AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: shaadi-seating-solver infrastructure
+Description: SeatO_AI - Production Async Infrastructure (API, Step Functions, DynamoDB, ECR Solver Lambdas)
+
+Parameters:
+  SolverImageUri:
+    Type: String
+    Default: 798253236886.dkr.ecr.ap-south-1.amazonaws.com/shaadi-solver:latest
+
+Globals:
+  Function:
+    Timeout: 60
+    MemorySize: 512
+
+Resources:
+  JobsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: seato-jobs
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: jobId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: jobId
+          KeyType: HASH
+
+  ShaadiVenuesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ShaadiVenues
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: event_id
+          AttributeType: S
+        - AttributeName: table_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: event_id
+          KeyType: HASH
+        - AttributeName: table_id
+          KeyType: RANGE
+
+  ShaadiGuestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ShaadiGuests
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: event_id
+          AttributeType: S
+        - AttributeName: guest_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: event_id
+          KeyType: HASH
+        - AttributeName: guest_id
+          KeyType: RANGE
+
+  ShaadiPlansTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ShaadiPlans
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: event_id
+          AttributeType: S
+        - AttributeName: plan_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: event_id
+          KeyType: HASH
+        - AttributeName: plan_id
+          KeyType: RANGE
+
+  ValidateConstraintsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: seato-validate-constraints
+      PackageType: Image
+      ImageUri: !Ref SolverImageUri
+      ImageConfig:
+        Command: ["handler.validate_constraints_handler"]
+      Environment:
+        Variables:
+          VENUES_TABLE: !Ref ShaadiVenuesTable
+          GUESTS_TABLE: !Ref ShaadiGuestsTable
+          PLANS_TABLE: !Ref ShaadiPlansTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiVenuesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiGuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShaadiPlansTable
+
+  SolveSeatingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: seato-solve-seating
+      PackageType: Image
+      ImageUri: !Ref SolverImageUri
+      MemorySize: 1024
+      Timeout: 120
+      ImageConfig:
+        Command: ["handler.solve_seating_handler"]
+      Environment:
+        Variables:
+          VENUES_TABLE: !Ref ShaadiVenuesTable
+          GUESTS_TABLE: !Ref ShaadiGuestsTable
+          PLANS_TABLE: !Ref ShaadiPlansTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiVenuesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiGuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShaadiPlansTable
+
+  DiagnoseAndRelaxFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: seato-diagnose-relax
+      PackageType: Image
+      ImageUri: !Ref SolverImageUri
+      MemorySize: 1024
+      Timeout: 120
+      ImageConfig:
+        Command: ["handler.diagnose_and_relax_handler"]
+      Environment:
+        Variables:
+          VENUES_TABLE: !Ref ShaadiVenuesTable
+          GUESTS_TABLE: !Ref ShaadiGuestsTable
+          PLANS_TABLE: !Ref ShaadiPlansTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiVenuesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiGuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShaadiPlansTable
+
+  ComputeDiffAndSaveFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: seato-compute-diff
+      PackageType: Image
+      ImageUri: !Ref SolverImageUri
+      Environment:
+        Variables:
+          VENUES_TABLE: !Ref ShaadiVenuesTable
+          GUESTS_TABLE: !Ref ShaadiGuestsTable
+          PLANS_TABLE: !Ref ShaadiPlansTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiVenuesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiGuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShaadiPlansTable
+
+  SeatOStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: seato-workflow
+      DefinitionUri: state_machine.asl.json
+      DefinitionSubstitutions:
+        JobsTableName: !Ref JobsTable
+        ValidateConstraintsArn: !GetAtt ValidateConstraintsFunction.Arn
+        SolveSeatingArn: !GetAtt SolveSeatingFunction.Arn
+        DiagnoseAndRelaxArn: !GetAtt DiagnoseAndRelaxFunction.Arn
+        ComputeDiffAndSaveArn: !GetAtt ComputeDiffAndSaveFunction.Arn
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref JobsTable
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ValidateConstraintsFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref SolveSeatingFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref DiagnoseAndRelaxFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ComputeDiffAndSaveFunction
+
+  ApiHandlerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: seato-api-handler
+      CodeUri: .
+      Handler: api_handler.lambda_handler
+      Runtime: python3.12
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          JOBS_TABLE: !Ref JobsTable
+          STATE_MACHINE_ARN: !Ref SeatOStateMachine
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref JobsTable
+        - StepFunctionsExecutionPolicy:
+            StateMachineName: !GetAtt SeatOStateMachine.Name
+      Events:
+        SubmitJob:
+          Type: HttpApi
+          Properties:
+            Path: /jobs
+            Method: POST
+        GetJobStatus:
+          Type: HttpApi
+          Properties:
+            Path: /jobs/{jobId}
+            Method: GET
+
+Outputs:
+  ApiEndpoint:
+    Description: "HTTP API Gateway Endpoint URL"
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  JobsTableName:
+    Description: "DynamoDB Jobs Table Name"
+    Value: !Ref JobsTable
+  StateMachineArn:
+    Description: "Step Functions State Machine ARN"
+    Value: !Ref SeatOStateMachine
