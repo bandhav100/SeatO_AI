@@ -201,6 +201,87 @@ def _pick_wheelchair_expansion_table(
     return warm_tables[0] if warm_tables else eligible[0]
 
 
+def _add_initial_hints(
+    model: cp_model.CpModel,
+    x: list[list[Any]],
+    tables: list[Table],
+    confirmed: list[Guest],
+    table_index: Mapping[str, int],
+    active_relaxations: frozenset[str],
+) -> None:
+    """Seed CP-SAT with a fast greedy valid hint when no previous_assignments exist."""
+    seats_left = [t.capacity for t in tables]
+    wc_left = [effective_wheelchair_slots(t, active_relaxations) for t in tables]
+    seated_ids: list[set[str]] = [set() for _ in tables]
+    family_tables: dict[str, set[int]] = defaultdict(set)
+
+    rivals_of: dict[str, set[str]] = defaultdict(set)
+    for u_id, v_id in deduplicated_keep_apart_pairs(confirmed, active_relaxations):
+        rivals_of[u_id].add(v_id)
+        rivals_of[v_id].add(u_id)
+
+    placed: set[int] = set()
+
+    def _assign(g_i: int, t_i: int) -> None:
+        guest = confirmed[g_i]
+        seats_left[t_i] -= 1
+        if guest.wheelchair:
+            wc_left[t_i] -= 1
+        seated_ids[t_i].add(guest.guest_id)
+        family_tables[guest.family_id].add(t_i)
+        placed.add(g_i)
+        model.add_hint(x[g_i][t_i], 1)
+
+    def _pick_table(guest: Guest) -> int | None:
+        needs_no_draught = effective_avoid_draught(guest, active_relaxations)
+        rivals = rivals_of.get(guest.guest_id, set())
+        fam_set = family_tables.get(guest.family_id, set())
+
+        def _score(t_i: int) -> tuple[int, int, int]:
+            zone = tables[t_i].zone
+            if guest.prefer_warm:
+                zone_rank = 0 if zone == "warm" else (1 if zone == "neutral" else 2)
+            else:
+                zone_rank = 0 if zone == "draught" else (1 if zone == "neutral" else 2)
+            return (0 if t_i in fam_set else 1, zone_rank, t_i)
+
+        candidates = [
+            t_i
+            for t_i, table in enumerate(tables)
+            if seats_left[t_i] > 0
+            and (not guest.wheelchair or wc_left[t_i] > 0)
+            and (not needs_no_draught or table.zone != "draught")
+            and rivals.isdisjoint(seated_ids[t_i])
+        ]
+        return min(candidates, key=_score) if candidates else None
+
+    # 1. Locked guests first
+    for g_i, guest in enumerate(confirmed):
+        if guest.locked_table_id is not None:
+            t_star = table_index.get(guest.locked_table_id)
+            if t_star is not None and seats_left[t_star] > 0:
+                _assign(g_i, t_star)
+
+    # 2. Wheelchair guests, 3. Draught-protected guests, 4. Remaining guests by family
+    buckets: tuple[list[int], list[int], list[int]] = ([], [], [])
+    for g_i, guest in enumerate(confirmed):
+        if g_i in placed:
+            continue
+        if guest.wheelchair:
+            buckets[0].append(g_i)
+        elif effective_avoid_draught(guest, active_relaxations):
+            buckets[1].append(g_i)
+        else:
+            buckets[2].append(g_i)
+
+    for bucket in buckets:
+        bucket.sort(key=lambda idx: (confirmed[idx].family_id, confirmed[idx].guest_id))
+        for g_i in bucket:
+            t_i = _pick_table(confirmed[g_i])
+            if t_i is not None:
+                _assign(g_i, t_i)
+
+
 def solve_seating(
     tables: list[Table],
     guests: list[Guest],
@@ -303,6 +384,11 @@ def solve_seating(
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = cfg.time_limit_s
     solver.parameters.num_search_workers = cfg.num_workers
+
+    if previous_assignments is None:
+        _add_initial_hints(model, x, tables, confirmed, table_index, active_relaxations)
+        # Disable presolve orbitope symmetry breaking so it does not invalidate the greedy hint.
+        solver.parameters.symmetry_level = 0
 
     start = time.perf_counter()
     cp_status = solver.solve(model)
