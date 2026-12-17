@@ -1,0 +1,1 @@
+"""Seed wedding dataset generator."""

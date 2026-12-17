@@ -1,0 +1,1 @@
+"""Seating plan diff computation."""

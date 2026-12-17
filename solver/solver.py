@@ -1,0 +1,1 @@
+"""Core seating optimization solver."""
