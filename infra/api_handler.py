@@ -29,6 +29,24 @@ def lambda_handler(event, context):
     if route_key == "POST /jobs" or http_method == "POST":
         body = json.loads(event.get("body") or "{}")
         job_id = str(uuid.uuid4())
+        event_id = body.get("event_id", "shaadi-2026")
+        mode = body.get("mode", "initial")
+        parent_plan_id = body.get("parent_plan_id")
+        state_version = int(body.get("state_version", 0))
+
+        # Construct execution ARN matching Step Functions Standard format
+        execution_name = f"job-{job_id}"
+        execution_arn = STATE_MACHINE_ARN.replace(":stateMachine:", ":execution:") + f":{execution_name}"
+
+        envelope = {
+            "jobId": job_id,
+            "event_id": event_id,
+            "mode": mode,
+            "parent_plan_id": parent_plan_id,
+            "execution_arn": execution_arn,
+            "state_version": state_version,
+            "payload": body,
+        }
 
         table.put_item(
             Item={
@@ -40,8 +58,8 @@ def lambda_handler(event, context):
 
         sfn.start_execution(
             stateMachineArn=STATE_MACHINE_ARN,
-            name=f"job-{job_id}",
-            input=json.dumps({"jobId": job_id, "payload": body}),
+            name=execution_name,
+            input=json.dumps(envelope),
         )
 
         return response(202, {"jobId": job_id, "status": "QUEUED"})
