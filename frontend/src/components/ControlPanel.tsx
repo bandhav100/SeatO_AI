@@ -1,30 +1,36 @@
 import type {
-  ConflictDetail,
-  DemoScenario,
+  ConflictItem,
+  PlanStatus,
+  RelaxationSuggestion,
+  SolveMode,
   StepExecutionState,
 } from '../types/contract';
 
 interface ControlPanelProps {
-  activeScenario: DemoScenario;
+  activeMode: SolveMode | null;
+  planStatus: PlanStatus;
   isSolving: boolean;
   isDrawerOpen: boolean;
   execution: StepExecutionState;
-  conflict: ConflictDetail | null;
+  conflicts: ConflictItem[];
+  suggestedRelaxation: RelaxationSuggestion | null;
   errorMessage: string | null;
   onSolveInitial: () => void;
   onRsvpChaos: () => void;
   onForceImpossible: () => void;
-  onApplyRelaxation: (relaxationId: string) => void;
+  onApplyRelaxation: (ruleKey: string) => void;
   onToggleDrawer: () => void;
   onResetDemo: () => void;
 }
 
 export function ControlPanel({
-  activeScenario,
+  activeMode,
+  planStatus,
   isSolving,
   isDrawerOpen,
   execution,
-  conflict,
+  conflicts,
+  suggestedRelaxation,
   errorMessage,
   onSolveInitial,
   onRsvpChaos,
@@ -33,13 +39,18 @@ export function ControlPanel({
   onToggleDrawer,
   onResetDemo,
 }: ControlPanelProps) {
+  const showConflictBanner =
+    planStatus === 'INFEASIBLE' ||
+    planStatus === 'UNKNOWN' ||
+    conflicts.length > 0;
+
   return (
     <section className="control-panel" aria-label="Demo Controls and Step Execution">
       <div className="control-panel__bar">
-        <div className="control-panel__actions">
+        <div className="control-panel__primary" role="group" aria-label="Primary solver scenarios">
           <button
             type="button"
-            className={`btn ${activeScenario === 'initial' ? 'btn--primary' : 'btn--secondary'}`}
+            className={`btn btn--action ${activeMode === 'initial' ? 'btn--primary' : 'btn--primary-idle'}`}
             onClick={onSolveInitial}
             disabled={isSolving}
           >
@@ -48,28 +59,32 @@ export function ControlPanel({
 
           <button
             type="button"
-            className={`btn ${activeScenario === 'rsvp_chaos' ? 'btn--amber' : 'btn--secondary'}`}
+            className={`btn btn--action ${activeMode === 'rsvp' ? 'btn--amber' : 'btn--amber-idle'}`}
             onClick={onRsvpChaos}
             disabled={isSolving}
+            title="Last-Minute RSVP Chaos (+6 guests & Table 41)"
           >
-            Last-Minute RSVP Chaos (+6 &amp; Table 41)
+            RSVP Chaos
           </button>
 
           <button
             type="button"
-            className={`btn ${activeScenario === 'impossible' ? 'btn--danger' : 'btn--secondary'}`}
+            className={`btn btn--action ${activeMode === 'impossible' ? 'btn--danger' : 'btn--danger-idle'}`}
             onClick={onForceImpossible}
             disabled={isSolving}
+            title="Force Impossible Constraint"
           >
-            Force Impossible Constraint
+            Force Impossible
           </button>
+        </div>
 
+        <div className="control-panel__secondary">
           <button
             type="button"
-            className={`btn ${isDrawerOpen ? 'btn--primary' : 'btn--outline'}`}
+            className={`btn ${isDrawerOpen ? 'btn--soft-active' : 'btn--soft'}`}
             onClick={onToggleDrawer}
           >
-            {isDrawerOpen ? 'Close Rule Drawer' : '+ Add Guest / Rules'}
+            {isDrawerOpen ? 'Close Rules' : '+ Add Guest / Rules'}
           </button>
 
           <button
@@ -80,41 +95,61 @@ export function ControlPanel({
           >
             Reset Demo
           </button>
-        </div>
 
-        {/* Live Step Functions Step Pill */}
-        <div
-          className={`step-pill step-pill--${execution.status.toLowerCase()}`}
-          title={execution.execution_arn ?? 'Step Functions workflow status'}
-          role="status"
-        >
-          <span className="step-pill__dot" aria-hidden="true" />
-          <span className="step-pill__label">Step Functions:</span>
-          <strong className="step-pill__step">{execution.current_step}</strong>
+          {/* Live Step Functions Status Pill */}
+          <div
+            className={`step-pill step-pill--${execution.status.toLowerCase()}`}
+            title={execution.execution_arn ?? 'Step Functions workflow status'}
+            role="status"
+          >
+            <span className="step-pill__dot" aria-hidden="true" />
+            <span className="step-pill__label">SFN ({execution.status}):</span>
+            <strong className="step-pill__step">{execution.current_state}</strong>
+          </div>
         </div>
       </div>
 
-      {/* Conflict Banner + Apply Suggested Relaxation */}
-      {conflict && (
+      {/* Conflict Banner + Apply Suggested Relaxation when INFEASIBLE / UNKNOWN */}
+      {showConflictBanner && (
         <div className="conflict-banner" role="alert">
           <div className="conflict-banner__content">
-            <div className="conflict-banner__badge">INFEASIBLE CONFLICT</div>
+            <div className="conflict-banner__badge">{planStatus} CONFLICT</div>
             <div className="conflict-banner__text">
-              <p className="conflict-banner__message">{conflict.message}</p>
-              <p className="conflict-banner__suggestion">
-                Suggested Relaxation: <strong>{conflict.suggested_relaxation.label}</strong> —{' '}
-                {conflict.suggested_relaxation.description}
-              </p>
+              {conflicts.length > 0 ? (
+                <ul className="conflict-list">
+                  {conflicts.map((item, idx) => (
+                    <li key={`${item.code}-${idx}`} className="conflict-list__item">
+                      <span className="conflict-code">{item.code}</span>
+                      <span>{item.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="conflict-banner__message">
+                  Solver returned {planStatus} with no feasible seating assignment.
+                </p>
+              )}
+
+              {suggestedRelaxation && (
+                <p className="conflict-banner__suggestion">
+                  Suggested Relaxation: <strong>{suggestedRelaxation.label}</strong> (
+                  <code>{suggestedRelaxation.rule_key}</code>) —{' '}
+                  {suggestedRelaxation.impact_summary}
+                </p>
+              )}
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn--emerald"
-            onClick={() => onApplyRelaxation(conflict.suggested_relaxation.id)}
-            disabled={isSolving}
-          >
-            Apply Suggested Relaxation
-          </button>
+
+          {suggestedRelaxation && (
+            <button
+              type="button"
+              className="btn btn--emerald"
+              onClick={() => onApplyRelaxation(suggestedRelaxation.rule_key)}
+              disabled={isSolving}
+            >
+              Apply Suggested Relaxation
+            </button>
+          )}
         </div>
       )}
 
