@@ -1,1 +1,257 @@
-{}
+{
+  "contract_version": "2.0.0",
+  "event_id_default": "shaadi-2026",
+  "enums": {
+    "table_zone": ["warm", "neutral", "draught"],
+    "family_side": ["bride", "groom", "mutual"],
+    "rsvp_status": ["confirmed", "cancelled"],
+    "guest_cohort": ["base", "chaos_rsvp", "impossible_case", "manual"],
+    "plan_status": ["OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN"],
+    "solve_mode": ["initial", "rsvp", "impossible", "relax"],
+    "execution_status": ["RUNNING", "SUCCEEDED", "FAILED", "TIMED_OUT", "ABORTED"],
+    "moved_reason": [
+      "new_guest",
+      "wheelchair_rebalance",
+      "draught_protection",
+      "keep_apart_resolution",
+      "family_grouping",
+      "capacity_rebalance",
+      "locked_table"
+    ]
+  },
+  "relaxation_rule_keys": {
+    "allow_draught_for_non_elders": "Allow non-elder guests with avoid_draught to sit at draught-zone tables",
+    "relax_keep_apart:<guest_u>_<guest_v>": "Relax a single sorted keep-apart pair (lexicographically ordered guest IDs)",
+    "expand_wheelchair_slot:<table_id>": "Add one temporary wheelchair slot to the specified table"
+  },
+  "dynamodb_tables": {
+    "ShaadiVenues": {
+      "partition_key": "event_id",
+      "sort_key": "table_id"
+    },
+    "ShaadiGuests": {
+      "partition_key": "event_id",
+      "sort_key": "guest_id"
+    },
+    "ShaadiPlans": {
+      "partition_key": "event_id",
+      "sort_key": "plan_id",
+      "meta_sort_key": "META#ACTIVE"
+    }
+  },
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/state",
+      "query_params": {
+        "event_id": "string (default: shaadi-2026)"
+      },
+      "success_status": 200,
+      "response_schema": "StateResponse",
+      "description": "Returns current tables, guests, active plan snapshot, and META#ACTIVE pointer."
+    },
+    {
+      "method": "POST",
+      "path": "/solve",
+      "request_body": {
+        "event_id": "string",
+        "mode": "initial"
+      },
+      "success_status": 202,
+      "conflict_status": 409,
+      "response_schema": "AsyncExecutionAccepted",
+      "description": "Starts Step Functions Standard workflow for a fresh 400-guest layout across 40 base tables."
+    },
+    {
+      "method": "POST",
+      "path": "/rsvp",
+      "request_body": {
+        "event_id": "string",
+        "preset": "chaos_rsvp (optional when custom guest payload is supplied)"
+      },
+      "success_status": 202,
+      "conflict_status": 409,
+      "response_schema": "AsyncExecutionAccepted",
+      "description": "Adds 6 late guests (+2 wheelchair + 1 rival conflict) and Table 41 (10 seats), then runs stability-aware re-solve and naive comparison."
+    },
+    {
+      "method": "POST",
+      "path": "/force-impossible",
+      "request_body": {
+        "event_id": "string",
+        "preset": "impossible_case | impossible_wheelchair (default: impossible_case)"
+      },
+      "success_status": 202,
+      "conflict_status": 409,
+      "response_schema": "AsyncExecutionAccepted",
+      "description": "Injects an infeasible deadlock or arithmetic overload to trigger the DiagnoseAndRelax workflow branch."
+    },
+    {
+      "method": "POST",
+      "path": "/relax",
+      "request_body": {
+        "event_id": "string",
+        "rule_key": "string"
+      },
+      "success_status": 202,
+      "conflict_status": 409,
+      "response_schema": "AsyncExecutionAccepted",
+      "description": "Persists the approved relaxation rule_key in META#ACTIVE and re-runs Step Functions."
+    },
+    {
+      "method": "GET",
+      "path": "/execution",
+      "query_params": {
+        "arn": "string (Step Functions execution ARN)"
+      },
+      "success_status": 200,
+      "response_schema": "ExecutionResponse",
+      "description": "Polled every ~750 ms by the UI; returns SFN status, current_state label, and PlanSnapshot once SUCCEEDED."
+    },
+    {
+      "method": "POST",
+      "path": "/reset",
+      "request_body": {
+        "event_id": "string"
+      },
+      "success_status": 200,
+      "response_schema": "ResetResponse",
+      "description": "Removes non-base guests and Table 41, clears relaxed_rules, and resets the META#ACTIVE pointer."
+    },
+    {
+      "method": "POST",
+      "path": "/constraints/parse",
+      "stretch": true,
+      "request_body": {
+        "event_id": "string",
+        "text": "string"
+      },
+      "success_status": 200,
+      "response_schema": "ParsedConstraintsPreview",
+      "description": "Optional Bedrock natural-language rule parser returning validated JSON requiring explicit organizer approval."
+    }
+  ],
+  "schemas": {
+    "Table": {
+      "event_id": "string",
+      "table_id": "string",
+      "label": "string",
+      "capacity": "integer",
+      "wheelchair_slots": "integer",
+      "zone": "TableZone",
+      "x": "number",
+      "y": "number",
+      "is_base": "boolean"
+    },
+    "Guest": {
+      "event_id": "string",
+      "guest_id": "string",
+      "name": "string",
+      "family_id": "string",
+      "family_name": "string",
+      "side": "FamilySide",
+      "is_elder": "boolean",
+      "wheelchair": "boolean",
+      "avoid_draught": "boolean",
+      "prefer_warm": "boolean",
+      "keep_apart_ids": "string[]",
+      "locked_table_id": "string | null",
+      "rsvp_status": "RsvpStatus",
+      "cohort": "GuestCohort"
+    },
+    "MovedGuest": {
+      "guest_id": "string",
+      "name": "string",
+      "from_table": "string | null",
+      "to_table": "string",
+      "reason": "MovedReason"
+    },
+    "NaiveComparison": {
+      "naive_moved_count": "integer",
+      "naive_solve_ms": "integer",
+      "naive_hard_violations": "integer"
+    },
+    "ConflictItem": {
+      "code": "string",
+      "label": "string",
+      "guest_ids": "string[]",
+      "table_ids": "string[]",
+      "rule_key": "string | null"
+    },
+    "RelaxationSuggestion": {
+      "rule_key": "string",
+      "label": "string",
+      "impact_summary": "string"
+    },
+    "PlanSnapshot": {
+      "event_id": "string",
+      "plan_id": "string",
+      "parent_plan_id": "string | null",
+      "execution_arn": "string",
+      "status": "PlanStatus",
+      "mode": "SolveMode",
+      "solve_ms": "integer",
+      "hard_violations": "integer",
+      "family_splits": "integer",
+      "warm_seat_pct": "number",
+      "moved_count": "integer",
+      "naive_comparison": "NaiveComparison | null",
+      "assignments": "Record<string, string>",
+      "moved": "MovedGuest[]",
+      "conflicts": "ConflictItem[]",
+      "suggested_relaxation": "RelaxationSuggestion | null",
+      "created_at": "string (ISO-8601 UTC)"
+    },
+    "MetaActive": {
+      "event_id": "string",
+      "active_plan_id": "string | null",
+      "state_version": "integer",
+      "relaxed_rules": "string[]",
+      "active_execution_arn": "string | null",
+      "updated_at": "string (ISO-8601 UTC)"
+    },
+    "ExecutionEnvelope": {
+      "event_id": "string",
+      "mode": "SolveMode",
+      "parent_plan_id": "string | null",
+      "execution_arn": "string",
+      "state_version": "integer",
+      "precheck_ok": "boolean",
+      "precheck_errors": "ConflictItem[]",
+      "plan_id": "string | null",
+      "status": "PlanStatus | null"
+    },
+    "AsyncExecutionAccepted": {
+      "execution_arn": "string",
+      "status": "RUNNING",
+      "event_id": "string",
+      "mode": "SolveMode"
+    },
+    "StateResponse": {
+      "tables": "Table[]",
+      "guests": "Guest[]",
+      "active_plan": "PlanSnapshot | null",
+      "meta": "MetaActive"
+    },
+    "ExecutionResponse": {
+      "execution_arn": "string",
+      "status": "ExecutionStatus",
+      "current_state": "string",
+      "plan": "PlanSnapshot | null",
+      "error": "string | null"
+    },
+    "ResetResponse": {
+      "event_id": "string",
+      "removed_guest_ids": "string[]",
+      "removed_table_ids": "string[]",
+      "meta": "MetaActive"
+    },
+    "ParsedConstraintsPreview": {
+      "event_id": "string",
+      "raw_text": "string",
+      "proposed_updates": "Record<string, unknown>[]",
+      "warnings": "string[]",
+      "requires_approval": "boolean"
+    }
+  }
+}
