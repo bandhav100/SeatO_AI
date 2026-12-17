@@ -1,23 +1,36 @@
-import type { PlanSnapshot, Status } from '../types/contract';
+import type { Guest, PlanSnapshot, PlanStatus } from '../types/contract';
 
 interface KpiBarProps {
-  plan: PlanSnapshot;
+  plan: PlanSnapshot | null;
+  tableCount: number;
+  guests: Guest[];
   useMock: boolean;
   apiUrl: string | null;
   isSolving: boolean;
 }
 
-const STATUS_CLASS: Record<Status, string> = {
+const STATUS_CLASS: Record<PlanStatus, string> = {
   OPTIMAL: 'kpi-status--optimal',
   FEASIBLE: 'kpi-status--feasible',
   INFEASIBLE: 'kpi-status--infeasible',
   UNKNOWN: 'kpi-status--unknown',
 };
 
-export function KpiBar({ plan, useMock, apiUrl, isSolving }: KpiBarProps) {
-  const movedCount = plan.moved.length;
-  const totalGuests = plan.total_guests || plan.guests.length;
-  const comparison = plan.naive_comparison;
+export function KpiBar({
+  plan,
+  tableCount,
+  guests,
+  useMock,
+  apiUrl,
+  isSolving,
+}: KpiBarProps) {
+  const status: PlanStatus = plan?.status ?? 'UNKNOWN';
+  const solveMs = plan?.solve_ms ?? 0;
+  const hardViolations = plan?.hard_violations ?? 0;
+  const movedCount = plan?.moved_count ?? plan?.moved.length ?? 0;
+  const familySplits = plan?.family_splits ?? 0;
+  const confirmedGuests = guests.filter((g) => g.rsvp_status === 'confirmed').length;
+  const comparison = plan?.naive_comparison ?? null;
 
   return (
     <header className="kpi-bar" aria-label="Plan Metrics">
@@ -33,56 +46,69 @@ export function KpiBar({ plan, useMock, apiUrl, isSolving }: KpiBarProps) {
           </span>
         </div>
         <p className="kpi-brand__subtitle">
-          Stability-aware wedding seating optimizer · {plan.tables.length} tables
+          Stability-aware seating optimizer · {tableCount} tables · {confirmedGuests} guests
         </p>
       </div>
 
       <div className="kpi-metrics">
         <div className="kpi-card">
           <span className="kpi-card__label">Status</span>
-          <span className={`kpi-status ${STATUS_CLASS[plan.status]}`}>
-            {isSolving ? 'SOLVING…' : plan.status}
+          <span className={`kpi-status ${STATUS_CLASS[status]}`}>
+            {isSolving ? 'SOLVING…' : status}
           </span>
         </div>
 
         <div className="kpi-card">
           <span className="kpi-card__label">Solve Time</span>
-          <span className="kpi-card__value">{plan.solve_ms} ms</span>
-        </div>
-
-        <div className="kpi-card">
-          <span className="kpi-card__label">Audited Hard Violations</span>
-          <span
-            className={`kpi-card__value ${
-              plan.hard_violations > 0 ? 'text-danger' : 'text-success'
-            }`}
-          >
-            {plan.hard_violations}
+          <span className="kpi-card__value kpi-card__value--num">
+            {solveMs.toLocaleString()} <span className="kpi-unit">ms</span>
           </span>
         </div>
 
         <div className="kpi-card">
-          <span className="kpi-card__label">Moved Guests</span>
-          <span className="kpi-card__value">
-            Moved: {movedCount} / {totalGuests}
+          <span className="kpi-card__label">Hard Violations</span>
+          <span
+            className={`kpi-card__value kpi-card__value--num ${
+              hardViolations > 0 ? 'text-danger' : 'text-success'
+            }`}
+          >
+            {hardViolations}
+          </span>
+        </div>
+
+        <div className="kpi-card">
+          <span className="kpi-card__label">Moved</span>
+          <span className="kpi-card__value kpi-card__value--num">
+            {movedCount} <span className="kpi-unit">/ {confirmedGuests}</span>
           </span>
         </div>
 
         <div className="kpi-card">
           <span className="kpi-card__label">Family Splits</span>
-          <span className="kpi-card__value">{plan.family_splits}</span>
+          <span className="kpi-card__value kpi-card__value--num">{familySplits}</span>
         </div>
 
-        <div className="kpi-comparison-pill" title={comparison?.note ?? 'Stability comparison'}>
-          <span className="kpi-comparison-pill__label">Naive vs. Stability-Aware</span>
+        <div
+          className="kpi-comparison-pill"
+          title={
+            comparison
+              ? `Naïve: ${comparison.naive_moved_count} moved (${comparison.naive_solve_ms} ms, ${comparison.naive_hard_violations} hard violations) vs Stability-Aware: ${movedCount} moved (${solveMs} ms)`
+              : 'Run RSVP Chaos to compare Naïve vs. Stability-Aware moves'
+          }
+        >
+          <span className="kpi-comparison-pill__label">Naïve vs. Stability</span>
           {comparison ? (
             <span className="kpi-comparison-pill__values">
-              <span className="pill-naive">{comparison.naive_moved_count} moved</span>
+              <span className="pill-naive">{comparison.naive_moved_count}</span>
               <span aria-hidden="true">→</span>
-              <span className="pill-stable">{comparison.stability_moved_count} moved</span>
+              <span className="pill-stable">{movedCount} moved</span>
             </span>
           ) : (
-            <span className="kpi-comparison-pill__values">Baseline run</span>
+            <span className="kpi-comparison-pill__values kpi-comparison-pill__muted">
+              {status === 'INFEASIBLE' || status === 'UNKNOWN'
+                ? 'No comparison'
+                : 'Baseline layout'}
+            </span>
           )}
         </div>
       </div>

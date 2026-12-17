@@ -1,106 +1,194 @@
 /**
- * TypeScript contract mirroring shared/contract.json for Shaadi Seating Solver.
+ * TypeScript contract matching shared/contract.json (contract_version 2.0.0) 100%.
  */
 
-export type Status = 'OPTIMAL' | 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN';
+export const CONTRACT_VERSION = '2.0.0' as const;
+export const EVENT_ID_DEFAULT = 'shaadi-2026' as const;
+
+/* -------------------------------------------------------------------------- */
+/*                                    Enums                                   */
+/* -------------------------------------------------------------------------- */
 
 export type TableZone = 'warm' | 'neutral' | 'draught';
 
 export type FamilySide = 'bride' | 'groom' | 'mutual';
 
-export type DemoScenario = 'initial' | 'rsvp_chaos' | 'impossible' | 'custom';
+export type RsvpStatus = 'confirmed' | 'cancelled';
 
-export interface Guest {
-  id: string;
-  name: string;
-  side: FamilySide;
-  family_group: string;
-  table_id: string | null;
-  locked_table_id: string | null;
-  keep_apart_ids: string[];
-  wheelchair: boolean;
-  is_elder: boolean;
-  avoid_draught: boolean;
-  prefer_warm: boolean;
-  why_seated_here: string[];
-  is_new_rsvp?: boolean;
-}
+export type GuestCohort = 'base' | 'chaos_rsvp' | 'impossible_case' | 'manual';
+
+export type PlanStatus = 'OPTIMAL' | 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN';
+
+export type SolveMode = 'initial' | 'rsvp' | 'impossible' | 'relax';
+
+export type ExecutionStatus =
+  | 'RUNNING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'TIMED_OUT'
+  | 'ABORTED';
+
+export type MovedReason =
+  | 'new_guest'
+  | 'wheelchair_rebalance'
+  | 'draught_protection'
+  | 'keep_apart_resolution'
+  | 'family_grouping'
+  | 'capacity_rebalance'
+  | 'locked_table';
+
+/* -------------------------------------------------------------------------- */
+/*                               Core Schemas                                 */
+/* -------------------------------------------------------------------------- */
 
 export interface Table {
-  id: string;
+  event_id: string;
+  table_id: string;
   label: string;
-  number: number;
   capacity: number;
-  zone: TableZone;
   wheelchair_slots: number;
-  is_base: boolean;
+  zone: TableZone;
   x: number;
   y: number;
+  is_base: boolean;
+}
+
+export interface Guest {
+  event_id: string;
+  guest_id: string;
+  name: string;
+  family_id: string;
+  family_name: string;
+  side: FamilySide;
+  is_elder: boolean;
+  wheelchair: boolean;
+  avoid_draught: boolean;
+  prefer_warm: boolean;
+  keep_apart_ids: string[];
+  locked_table_id: string | null;
+  rsvp_status: RsvpStatus;
+  cohort: GuestCohort;
 }
 
 export interface MovedGuest {
   guest_id: string;
-  guest_name: string;
-  from_table_id: string;
-  to_table_id: string;
-  reason: string;
+  name: string;
+  from_table: string | null;
+  to_table: string;
+  reason: MovedReason;
 }
 
 export interface NaiveComparison {
   naive_moved_count: number;
-  stability_moved_count: number;
-  naive_solve_ms?: number;
-  stability_solve_ms?: number;
-  note?: string;
+  naive_solve_ms: number;
+  naive_hard_violations: number;
 }
 
-export interface SuggestedRelaxation {
-  id: string;
+export interface ConflictItem {
+  code: string;
   label: string;
-  description: string;
-  target_guest_id?: string;
-  target_table_id?: string;
+  guest_ids: string[];
+  table_ids: string[];
+  rule_key: string | null;
 }
 
-export interface ConflictDetail {
-  message: string;
-  conflicting_guest_ids: string[];
-  conflicting_table_id?: string;
-  suggested_relaxation: SuggestedRelaxation;
+export interface RelaxationSuggestion {
+  rule_key: string;
+  label: string;
+  impact_summary: string;
 }
 
 export interface PlanSnapshot {
+  event_id: string;
   plan_id: string;
-  scenario: DemoScenario;
-  status: Status;
+  parent_plan_id: string | null;
+  execution_arn: string;
+  status: PlanStatus;
+  mode: SolveMode;
   solve_ms: number;
   hard_violations: number;
   family_splits: number;
-  total_guests: number;
-  moved: MovedGuest[];
+  warm_seat_pct: number;
+  moved_count: number;
   naive_comparison: NaiveComparison | null;
+  assignments: Record<string, string>;
+  moved: MovedGuest[];
+  conflicts: ConflictItem[];
+  suggested_relaxation: RelaxationSuggestion | null;
+  created_at: string;
+}
+
+export interface MetaActive {
+  event_id: string;
+  active_plan_id: string | null;
+  state_version: number;
+  relaxed_rules: string[];
+  active_execution_arn: string | null;
+  updated_at: string;
+}
+
+export interface ExecutionEnvelope {
+  event_id: string;
+  mode: SolveMode;
+  parent_plan_id: string | null;
+  execution_arn: string;
+  state_version: number;
+  precheck_ok: boolean;
+  precheck_errors: ConflictItem[];
+  plan_id: string | null;
+  status: PlanStatus | null;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              API Responses                                 */
+/* -------------------------------------------------------------------------- */
+
+export interface AsyncExecutionAccepted {
+  execution_arn: string;
+  status: 'RUNNING';
+  event_id: string;
+  mode: SolveMode;
+}
+
+export interface StateResponse {
   tables: Table[];
   guests: Guest[];
-  conflict: ConflictDetail | null;
-  step_name?: string;
-  timestamp: string;
+  active_plan: PlanSnapshot | null;
+  meta: MetaActive;
 }
+
+export interface ExecutionResponse {
+  execution_arn: string;
+  status: ExecutionStatus;
+  current_state: string;
+  plan: PlanSnapshot | null;
+  error: string | null;
+}
+
+export interface ResetResponse {
+  event_id: string;
+  removed_guest_ids: string[];
+  removed_table_ids: string[];
+  meta: MetaActive;
+}
+
+export interface ParsedConstraintsPreview {
+  event_id: string;
+  raw_text: string;
+  proposed_updates: Record<string, unknown>[];
+  warnings: string[];
+  requires_approval: boolean;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              UI State Types                                */
+/* -------------------------------------------------------------------------- */
 
 export interface StepExecutionState {
-  status: 'IDLE' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  status: 'IDLE' | ExecutionStatus;
   execution_arn?: string;
-  current_step: string;
+  current_state: string;
   error?: string;
-}
-
-export interface SolveRequest {
-  scenario: DemoScenario;
-  guests?: Guest[];
-  tables?: Table[];
-  baseline_plan_id?: string;
-  relax_constraint_id?: string;
-  nl_rule?: string;
-  rule_toggles?: ManualRuleToggles;
 }
 
 export interface ManualRuleToggles {
@@ -111,29 +199,14 @@ export interface ManualRuleToggles {
   stability_penalty_enabled: boolean;
 }
 
-export interface SolveAcceptedResponse {
-  executionArn: string;
-  status: 'RUNNING';
-  current_step?: string;
-}
-
-export interface ExecutionStatusResponse {
-  executionArn: string;
-  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED';
-  current_step?: string;
-  output?: PlanSnapshot;
-  error?: string;
-}
-
-export interface NlRuleParseResponse {
-  parsed_summary: string;
-  confidence: number;
-  is_mock_placeholder: boolean;
-  suggested_patch: {
-    guest_id?: string;
-    avoid_draught?: boolean;
-    prefer_warm?: boolean;
-    keep_apart_with?: string[];
-    locked_table_id?: string | null;
-  };
+export interface NewGuestInput {
+  name: string;
+  side: FamilySide;
+  family_name: string;
+  is_elder: boolean;
+  wheelchair: boolean;
+  avoid_draught: boolean;
+  prefer_warm: boolean;
+  keep_apart_ids: string[];
+  locked_table_id: string | null;
 }

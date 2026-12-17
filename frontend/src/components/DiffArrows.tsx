@@ -1,17 +1,20 @@
 import { useMemo } from 'react';
 import type { MovedGuest, Table } from '../types/contract';
+import { formatMovedReason, getTableDisplayCoords } from '../utils/seating';
 
-export interface HoveredArrowInfo {
+export interface ActiveArrowInfo {
   moved: MovedGuest;
   midX: number;
   midY: number;
+  pinned?: boolean;
 }
 
 interface DiffArrowsProps {
   moved: MovedGuest[];
   tables: Table[];
-  hoveredArrow: HoveredArrowInfo | null;
-  onHoverArrow: (info: HoveredArrowInfo | null) => void;
+  activeArrow: ActiveArrowInfo | null;
+  onHoverArrow: (info: ActiveArrowInfo | null) => void;
+  onTapArrow: (info: ActiveArrowInfo) => void;
 }
 
 interface ComputedArrow {
@@ -19,29 +22,37 @@ interface ComputedArrow {
   pathD: string;
   midX: number;
   midY: number;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
+  pillX: number;
+  pillY: number;
 }
 
 export function DiffArrows({
   moved,
   tables,
-  hoveredArrow,
+  activeArrow,
   onHoverArrow,
+  onTapArrow,
 }: DiffArrowsProps) {
   const arrows = useMemo<ComputedArrow[]>(() => {
-    const tableById = new Map<string, Table>(tables.map((t) => [t.id, t]));
+    const displayById = new Map<string, { x: number; y: number }>();
+    const allPoints: Array<{ x: number; y: number }> = [];
+    for (const t of tables) {
+      const pos = getTableDisplayCoords(t);
+      displayById.set(t.table_id, pos);
+      allPoints.push(pos);
+    }
+
     const pairOffsetCount = new Map<string, number>();
+    const placedPills: Array<{ x: number; y: number }> = [];
     const results: ComputedArrow[] = [];
 
     for (const item of moved) {
-      const from = tableById.get(item.from_table_id);
-      const to = tableById.get(item.to_table_id);
-      if (!from || !to || from.id === to.id) continue;
+      if (!item.from_table) continue;
+      const from = displayById.get(item.from_table);
+      const to = displayById.get(item.to_table);
+      if (!from || !to || item.from_table === item.to_table) continue;
 
-      const pairKey = `${from.id}->${to.id}`;
+      const pairKey = `${item.from_table}->${item.to_table}`;
       const idx = pairOffsetCount.get(pairKey) ?? 0;
       pairOffsetCount.set(pairKey, idx + 1);
 
@@ -51,33 +62,46 @@ export function DiffArrows({
       const ux = dx / dist;
       const uy = dy / dist;
 
-      // Trim start/end slightly outside table node radius (~34px)
-      const startX = from.x + ux * 36;
-      const startY = from.y + uy * 36;
-      const endX = to.x - ux * 40;
-      const endY = to.y - uy * 40;
+      // Trim cleanly outside the r=50 table halo
+      const startX = from.x + ux * 54;
+      const startY = from.y + uy * 54;
+      const endX = to.x - ux * 58;
+      const endY = to.y - uy * 58;
 
-      // Normal vector for smooth curve arc; fan parallel moves between the same two tables
       const nx = -uy;
       const ny = ux;
-      const curveDirection = idx % 2 === 0 ? -1 : 1;
-      const curveMagnitude = 42 + Math.floor(idx / 2) * 26;
+      const curveDirection = idx % 2 === 0 ? 1 : -1;
+      const curveMagnitude = 76 + Math.floor(idx / 2) * 38;
       const ctrlX = (startX + endX) / 2 + nx * curveMagnitude * curveDirection;
       const ctrlY = (startY + endY) / 2 + ny * curveMagnitude * curveDirection;
 
-      // Quadratic Bezier midpoint at t=0.5
       const midX = 0.25 * startX + 0.5 * ctrlX + 0.25 * endX;
       const midY = 0.25 * startY + 0.5 * ctrlY + 0.25 * endY;
+
+      // Find a non-overlapping pill position near the curve midpoint
+      let pillX = midX;
+      let pillY = midY;
+      for (let step = 0; step < 8; step++) {
+        const collidesTable = allPoints.some(
+          (pt) => Math.abs(pt.x - pillX) < 88 && Math.abs(pt.y - pillY) < 74
+        );
+        const collidesPill = placedPills.some(
+          (p) => Math.abs(p.x - pillX) < 134 && Math.abs(p.y - pillY) < 34
+        );
+        if (!collidesTable && !collidesPill) break;
+        const nudge = (step + 1) * 26 * (step % 2 === 0 ? 1 : -1);
+        pillX = midX + nx * nudge;
+        pillY = midY + ny * nudge;
+      }
+      placedPills.push({ x: pillX, y: pillY });
 
       results.push({
         moved: item,
         pathD: `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`,
         midX,
         midY,
-        startX,
-        startY,
-        endX,
-        endY,
+        pillX,
+        pillY,
       });
     }
 
@@ -93,51 +117,77 @@ export function DiffArrows({
       <defs>
         <marker
           id="diff-arrowhead"
-          markerWidth="9"
-          markerHeight="7"
-          refX="7"
-          refY="3.5"
+          markerWidth="12"
+          markerHeight="9"
+          refX="9.5"
+          refY="4.5"
           orient="auto"
         >
-          <polygon points="0 0, 9 3.5, 0 7" fill="#d97706" />
+          <polygon points="0 0, 12 4.5, 0 9" fill="#d97706" />
         </marker>
         <marker
           id="diff-arrowhead-active"
-          markerWidth="10"
-          markerHeight="8"
-          refX="8"
-          refY="4"
+          markerWidth="13"
+          markerHeight="10"
+          refX="10"
+          refY="5"
           orient="auto"
         >
-          <polygon points="0 0, 10 4, 0 8" fill="#b45309" />
+          <polygon points="0 0, 13 5, 0 10" fill="#92400e" />
         </marker>
       </defs>
 
       {arrows.map((arrow) => {
-        const isHovered = hoveredArrow?.moved.guest_id === arrow.moved.guest_id;
+        const isActive = activeArrow?.moved.guest_id === arrow.moved.guest_id;
+        const badgeLabel = `${arrow.moved.guest_id}: ${arrow.moved.from_table} → ${arrow.moved.to_table}`;
+        const pillWidth = Math.max(126, badgeLabel.length * 7.2 + 20);
+
+        const info: ActiveArrowInfo = {
+          moved: arrow.moved,
+          midX: arrow.pillX,
+          midY: arrow.pillY,
+        };
+
         return (
           <g
-            key={`${arrow.moved.guest_id}-${arrow.moved.from_table_id}-${arrow.moved.to_table_id}`}
-            className={`diff-arrow-item ${isHovered ? 'is-hovered' : ''}`}
-            onMouseEnter={() =>
-              onHoverArrow({
-                moved: arrow.moved,
-                midX: arrow.midX,
-                midY: arrow.midY,
-              })
-            }
-            onMouseLeave={() => onHoverArrow(null)}
+            key={`${arrow.moved.guest_id}-${arrow.moved.from_table}-${arrow.moved.to_table}`}
+            className={`diff-arrow-item ${isActive ? 'is-hovered' : ''}`}
+            onPointerEnter={(e) => {
+              if (e.pointerType !== 'touch') {
+                onHoverArrow(info);
+              }
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType !== 'touch') {
+                onHoverArrow(null);
+              }
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onTapArrow({ ...info, pinned: true });
+            }}
+            style={{ cursor: 'pointer' }}
           >
-            {/* Wide invisible hit target for easy hovering */}
-            <path d={arrow.pathD} fill="none" stroke="transparent" strokeWidth={18} />
+            {/* Wide invisible touch hit target */}
+            <path d={arrow.pathD} fill="none" stroke="transparent" strokeWidth={32} />
 
-            {/* Soft glow under-stroke */}
+            {/* Soft contrast halo under-stroke */}
             <path
               d={arrow.pathD}
               fill="none"
-              stroke={isHovered ? 'rgba(180, 83, 9, 0.28)' : 'rgba(217, 119, 6, 0.18)'}
-              strokeWidth={isHovered ? 7 : 5}
+              stroke={isActive ? 'rgba(146, 64, 14, 0.34)' : 'rgba(217, 119, 6, 0.24)'}
+              strokeWidth={isActive ? 12 : 9}
               strokeLinecap="round"
+            />
+
+            {/* Crisp white outline for legibility over grid lines */}
+            <path
+              d={arrow.pathD}
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth={isActive ? 6.5 : 5.5}
+              strokeLinecap="round"
+              opacity={0.78}
             />
 
             {/* Animated curved SVG arrow */}
@@ -145,35 +195,36 @@ export function DiffArrows({
               d={arrow.pathD}
               className="diff-arrow-path"
               fill="none"
-              stroke={isHovered ? '#b45309' : '#d97706'}
-              strokeWidth={isHovered ? 3 : 2.3}
-              strokeDasharray="7 5"
+              stroke={isActive ? '#92400e' : '#d97706'}
+              strokeWidth={isActive ? 4.4 : 3.5}
+              strokeDasharray="10 6"
               strokeLinecap="round"
-              markerEnd={isHovered ? 'url(#diff-arrowhead-active)' : 'url(#diff-arrowhead)'}
+              markerEnd={isActive ? 'url(#diff-arrowhead-active)' : 'url(#diff-arrowhead)'}
             />
 
-            {/* Midpoint pill badge */}
-            <g transform={`translate(${arrow.midX.toFixed(1)}, ${arrow.midY.toFixed(1)})`}>
+            {/* Non-overlapping route pill */}
+            <g transform={`translate(${arrow.pillX.toFixed(1)}, ${arrow.pillY.toFixed(1)})`}>
               <rect
-                x={-34}
-                y={-11}
-                width={68}
-                height={22}
-                rx={11}
-                fill={isHovered ? '#92400e' : '#fffbeb'}
-                stroke={isHovered ? '#78350f' : '#f59e0b'}
-                strokeWidth={1.3}
+                x={-pillWidth / 2}
+                y={-14}
+                width={pillWidth}
+                height={28}
+                rx={14}
+                fill={isActive ? '#92400e' : '#fffbeb'}
+                stroke={isActive ? '#78350f' : '#d97706'}
+                strokeWidth={2}
               />
               <text
                 x={0}
-                y={4}
+                y={4.5}
                 textAnchor="middle"
-                fontSize={10}
-                fontWeight={700}
-                fill={isHovered ? '#ffffff' : '#92400e'}
+                fontSize={11}
+                fontWeight={800}
+                fill={isActive ? '#ffffff' : '#92400e'}
               >
-                {arrow.moved.from_table_id}→{arrow.moved.to_table_id}
+                {badgeLabel}
               </text>
+              <title>{`${arrow.moved.name}: ${formatMovedReason(arrow.moved.reason)} (${arrow.moved.reason})`}</title>
             </g>
           </g>
         );

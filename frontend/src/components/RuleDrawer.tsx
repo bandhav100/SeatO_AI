@@ -4,7 +4,8 @@ import type {
   FamilySide,
   Guest,
   ManualRuleToggles,
-  NlRuleParseResponse,
+  NewGuestInput,
+  ParsedConstraintsPreview,
   Table,
 } from '../types/contract';
 
@@ -12,10 +13,12 @@ interface RuleDrawerProps {
   isOpen: boolean;
   tables: Table[];
   guests: Guest[];
+  assignments: Record<string, string>;
   ruleToggles: ManualRuleToggles;
+  relaxedRules: string[];
   isSolving: boolean;
   onClose: () => void;
-  onAddGuest: (guest: Omit<Guest, 'id' | 'table_id' | 'why_seated_here'>) => void;
+  onAddGuest: (guest: NewGuestInput) => void;
   onToggleRule: (key: keyof ManualRuleToggles) => void;
   onReSolveWithRules: () => void;
 }
@@ -24,7 +27,9 @@ export function RuleDrawer({
   isOpen,
   tables,
   guests,
+  assignments,
   ruleToggles,
+  relaxedRules,
   isSolving,
   onClose,
   onAddGuest,
@@ -33,7 +38,7 @@ export function RuleDrawer({
 }: RuleDrawerProps) {
   const [name, setName] = useState('');
   const [side, setSide] = useState<FamilySide>('bride');
-  const [familyGroup, setFamilyGroup] = useState('');
+  const [familyName, setFamilyName] = useState('');
   const [wheelchair, setWheelchair] = useState(false);
   const [isElder, setIsElder] = useState(false);
   const [avoidDraught, setAvoidDraught] = useState(false);
@@ -42,7 +47,7 @@ export function RuleDrawer({
   const [keepApartId, setKeepApartId] = useState<string>('');
 
   const [nlText, setNlText] = useState('');
-  const [nlResult, setNlResult] = useState<NlRuleParseResponse | null>(null);
+  const [nlResult, setNlResult] = useState<ParsedConstraintsPreview | null>(null);
   const [nlLoading, setNlLoading] = useState(false);
   const [nlError, setNlError] = useState<string | null>(null);
 
@@ -56,18 +61,17 @@ export function RuleDrawer({
     onAddGuest({
       name: trimmed,
       side,
-      family_group: familyGroup.trim() || `${trimmed.split(' ').slice(-1)[0]} (${side})`,
+      family_name: familyName.trim() || trimmed.split(' ').slice(-1)[0] || 'Guest',
       locked_table_id: lockedTableId || null,
       keep_apart_ids: keepApartId ? [keepApartId] : [],
       wheelchair,
       is_elder: isElder,
       avoid_draught: avoidDraught,
       prefer_warm: preferWarm,
-      is_new_rsvp: true,
     });
 
     setName('');
-    setFamilyGroup('');
+    setFamilyName('');
     setWheelchair(false);
     setIsElder(false);
     setAvoidDraught(false);
@@ -104,7 +108,7 @@ export function RuleDrawer({
           onClick={onClose}
           aria-label="Close drawer"
         >
-          ✕
+          ×
         </button>
       </div>
 
@@ -140,13 +144,13 @@ export function RuleDrawer({
               </label>
 
               <label className="field-label">
-                Family Group
+                Family Name
                 <input
                   type="text"
                   className="field-input"
                   placeholder="Optional"
-                  value={familyGroup}
-                  onChange={(e) => setFamilyGroup(e.target.value)}
+                  value={familyName}
+                  onChange={(e) => setFamilyName(e.target.value)}
                 />
               </label>
             </div>
@@ -161,8 +165,8 @@ export function RuleDrawer({
                 >
                   <option value="">Auto-assign</option>
                   {tables.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label} ({t.zone})
+                    <option key={t.table_id} value={t.table_id}>
+                      {t.table_id} · {t.zone}
                     </option>
                   ))}
                 </select>
@@ -176,9 +180,9 @@ export function RuleDrawer({
                   onChange={(e) => setKeepApartId(e.target.value)}
                 >
                   <option value="">None</option>
-                  {guests.slice(0, 40).map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name} ({g.table_id ?? 'Unseated'})
+                  {guests.slice(0, 60).map((g) => (
+                    <option key={g.guest_id} value={g.guest_id}>
+                      {g.guest_id} {g.name} ({assignments[g.guest_id] ?? 'Unseated'})
                     </option>
                   ))}
                 </select>
@@ -257,18 +261,31 @@ export function RuleDrawer({
           >
             Re-Solve with Updated Rules
           </button>
+
+          {relaxedRules.length > 0 && (
+            <div className="relaxed-rules-box">
+              <span className="relaxed-rules-box__title">Active Relaxations (META#ACTIVE):</span>
+              <div className="relaxed-rules-box__chips">
+                {relaxedRules.map((rule) => (
+                  <code key={rule} className="relaxed-rule-chip">
+                    {rule}
+                  </code>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
-        {/* Section 3: Optional Bedrock NL Rule Parser Placeholder */}
+        {/* Section 3: Stretch Bedrock NL Rule Parser */}
         <section className="drawer-section">
           <div className="drawer-section__header-row">
             <h3 className="drawer-section__heading">Bedrock NL Rule Parser</h3>
-            <span className="optional-tag">Optional</span>
+            <span className="optional-tag">Stretch</span>
           </div>
           <textarea
             className="field-textarea"
             rows={2}
-            placeholder='e.g. "Keep Auntie Meera in Warm Zone away from AC vents"'
+            placeholder='e.g. "Keep elder guests in Warm Zone away from Garden Door"'
             value={nlText}
             onChange={(e) => setNlText(e.target.value)}
           />
@@ -286,13 +303,18 @@ export function RuleDrawer({
           {nlResult && (
             <div className="nl-preview">
               <div className="nl-preview__meta">
-                <span>{nlResult.is_mock_placeholder ? 'Mock Parser' : 'Bedrock Claude'}</span>
-                <span>Confidence: {Math.round(nlResult.confidence * 100)}%</span>
+                <span>
+                  {nlResult.requires_approval ? 'Requires Organizer Approval' : 'Approved'}
+                </span>
+                <span>{nlResult.proposed_updates.length} update(s)</span>
               </div>
-              <p className="nl-preview__summary">{nlResult.parsed_summary}</p>
+              <p className="nl-preview__summary">{nlResult.raw_text}</p>
               <code className="nl-preview__json">
-                {JSON.stringify(nlResult.suggested_patch)}
+                {JSON.stringify(nlResult.proposed_updates)}
               </code>
+              {nlResult.warnings.length > 0 && (
+                <p className="nl-preview__warning">{nlResult.warnings[0]}</p>
+              )}
             </div>
           )}
         </section>

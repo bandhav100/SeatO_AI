@@ -1,18 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getApiConfigSummary, solvePlan } from './api/client';
-import { createFallbackInitialPlan } from './api/mockFallback';
+import {
+  addGuestAndReSolve,
+  applyRelaxation,
+  fetchState,
+  forceImpossibleConstraint,
+  getApiConfigSummary,
+  reSolveWithRules,
+  resetDemo,
+  solveInitialPlan,
+  triggerRsvpChaos,
+} from './api/client';
 import { ControlPanel } from './components/ControlPanel';
 import { FloorplanSvg } from './components/FloorplanSvg';
 import { KpiBar } from './components/KpiBar';
 import { RuleDrawer } from './components/RuleDrawer';
 import { TablePopover } from './components/TablePopover';
-import type {
-  DemoScenario,
-  Guest,
-  ManualRuleToggles,
-  PlanSnapshot,
-  StepExecutionState,
+import {
+  EVENT_ID_DEFAULT,
+  type ManualRuleToggles,
+  type NewGuestInput,
+  type StateResponse,
+  type StepExecutionState,
 } from './types/contract';
+import { auditPlanSnapshot } from './utils/seating';
 
 const DEFAULT_RULE_TOGGLES: ManualRuleToggles = {
   enforce_keep_apart: true,
@@ -22,9 +32,23 @@ const DEFAULT_RULE_TOGGLES: ManualRuleToggles = {
   stability_penalty_enabled: true,
 };
 
+const EMPTY_STATE: StateResponse = {
+  tables: [],
+  guests: [],
+  active_plan: null,
+  meta: {
+    event_id: EVENT_ID_DEFAULT,
+    active_plan_id: null,
+    state_version: 0,
+    relaxed_rules: [],
+    active_execution_arn: null,
+    updated_at: new Date().toISOString(),
+  },
+};
+
 export default function App() {
   const apiConfig = useMemo(() => getApiConfigSummary(), []);
-  const [plan, setPlan] = useState<PlanSnapshot>(() => createFallbackInitialPlan());
+  const [state, setState] = useState<StateResponse>(EMPTY_STATE);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [hoveredTableId, setHoveredTableId] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -33,18 +57,18 @@ export default function App() {
   const [ruleToggles, setRuleToggles] = useState<ManualRuleToggles>(DEFAULT_RULE_TOGGLES);
   const [execution, setExecution] = useState<StepExecutionState>({
     status: 'IDLE',
-    current_step: 'Ready',
+    current_state: 'Ready',
   });
 
   const abortRef = useRef<AbortController | null>(null);
 
-  const runSolve = useCallback(
+  const executeWorkflow = useCallback(
     async (
-      scenario: DemoScenario,
-      extra?: {
-        guests?: Guest[];
-        relaxConstraintId?: string;
-      }
+      runner: (opts: {
+        onStepUpdate: (currentState: string, arn: string) => void;
+        signal: AbortSignal;
+      }) => Promise<StateResponse>,
+      options?: { selectTableId?: string | null }
     ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -54,110 +78,112 @@ export default function App() {
       setErrorMessage(null);
       setExecution({
         status: 'RUNNING',
-        current_step: 'Starting…',
+        current_state: 'Starting…',
       });
 
       try {
-        const nextPlan = await solvePlan(
-          {
-            scenario,
-            baseline_plan_id: plan.plan_id,
-            guests: extra?.guests,
-            tables: extra?.guests ? plan.tables : undefined,
-            relax_constraint_id: extra?.relaxConstraintId,
-            rule_toggles: ruleToggles,
+        const nextState = await runner({
+          signal: controller.signal,
+          onStepUpdate: (currentState, arn) => {
+            setExecution({
+              status: 'RUNNING',
+              execution_arn: arn,
+              current_state: currentState,
+            });
           },
-          {
-            signal: controller.signal,
-            onStepUpdate: (stepName, arn) => {
-              setExecution({
-                status: 'RUNNING',
-                execution_arn: arn,
-                current_step: stepName,
-              });
-            },
-          }
-        );
+        });
 
-        setPlan(nextPlan);
-        setExecution((prev) => ({
-          status: nextPlan.status === 'INFEASIBLE' ? 'FAILED' : 'SUCCEEDED',
-          execution_arn: prev.execution_arn,
-          current_step: nextPlan.step_name || 'Done',
-        }));
+        setState(nextState);
 
-        if (nextPlan.conflict?.conflicting_table_id) {
-          setSelectedTableId(nextPlan.conflict.conflicting_table_id);
+        const plan = nextState.active_plan;
+        const isConflict = plan?.status === 'INFEASIBLE' || plan?.status === 'UNKNOWN';
+        setExecution({
+          status: isConflict ? 'FAILED' : 'SUCCEEDED',
+          execution_arn: plan?.execution_arn,
+          current_state: isConflict
+            ? 'DiagnoseAndRelax'
+            : plan?.mode === 'relax'
+              ? 'RelaxationApplied'
+              : 'AuditAndPersist',
+        });
+
+        if (options?.selectTableId !== undefined) {
+          setSelectedTableId(options.selectTableId);
+        } else if (plan?.conflicts?.[0]?.table_ids?.[0]) {
+          setSelectedTableId(plan.conflicts[0].table_ids[0]);
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
-        const message = err instanceof Error ? err.message : 'Unexpected solve error';
+        const message = err instanceof Error ? err.message : 'Unexpected solver error';
         setErrorMessage(message);
         setExecution({
           status: 'FAILED',
-          current_step: 'Error',
+          current_state: 'Error',
           error: message,
         });
       } finally {
         setIsSolving(false);
       }
     },
-    [plan.plan_id, plan.tables, ruleToggles]
+    []
   );
 
-  // Load initial plan through client on mount (uses shared/mock_initial_plan.json if populated)
+  // Hydrate initial state on mount
   useEffect(() => {
-    void runSolve('initial');
+    const controller = new AbortController();
+    fetchState({ signal: controller.signal })
+      .then((initialState) => {
+        setState(initialState);
+        if (initialState.active_plan) {
+          setExecution({
+            status: 'SUCCEEDED',
+            execution_arn: initialState.active_plan.execution_arn,
+            current_state: 'InitialPlanReady',
+          });
+        }
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to load state');
+      });
+
     return () => {
+      controller.abort();
       abortRef.current?.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const handleSolveInitial = () => {
+    void executeWorkflow((opts) => solveInitialPlan(opts), { selectTableId: null });
+  };
+
+  const handleRsvpChaos = () => {
+    void executeWorkflow((opts) => triggerRsvpChaos(opts), { selectTableId: 'T41' });
+  };
+
+  const handleForceImpossible = () => {
+    void executeWorkflow((opts) => forceImpossibleConstraint(opts));
+  };
+
+  const handleApplyRelaxation = (ruleKey: string) => {
+    void executeWorkflow((opts) => applyRelaxation(ruleKey, state, opts), {
+      selectTableId: 'T41',
+    });
+  };
+
   const handleResetDemo = () => {
-    setSelectedTableId(null);
     setHoveredTableId(null);
     setIsDrawerOpen(false);
     setRuleToggles(DEFAULT_RULE_TOGGLES);
-    void runSolve('initial');
+    void executeWorkflow((opts) => resetDemo(opts), { selectTableId: null });
   };
 
-  const handleToggleLock = (guestId: string, tableId: string) => {
-    setPlan((prev) => ({
-      ...prev,
-      guests: prev.guests.map((g) => {
-        if (g.id !== guestId) return g;
-        const nextLocked = g.locked_table_id === tableId ? null : tableId;
-        return {
-          ...g,
-          locked_table_id: nextLocked,
-          why_seated_here: nextLocked
-            ? Array.from(new Set([...g.why_seated_here, 'Seat pinned manually']))
-            : g.why_seated_here.filter((tag) => tag !== 'Seat pinned manually'),
-        };
-      }),
-    }));
-  };
-
-  const handleAddGuest = (newGuestInput: Omit<Guest, 'id' | 'table_id' | 'why_seated_here'>) => {
-    const targetTable =
-      (newGuestInput.locked_table_id &&
-        plan.tables.find((t) => t.id === newGuestInput.locked_table_id)) ||
-      plan.tables.find((t) => !t.is_base) ||
-      plan.tables[0];
-
-    const newGuest: Guest = {
-      ...newGuestInput,
-      id: `G${String(plan.guests.length + 1).padStart(3, '0')}`,
-      table_id: targetTable ? targetTable.id : 'T1',
-      why_seated_here: ['Added via Rule Drawer', targetTable ? `${targetTable.zone} zone` : 'Auto'],
-    };
-
-    const updatedGuests = [...plan.guests, newGuest];
-    setSelectedTableId(newGuest.table_id);
-    void runSolve('custom', { guests: updatedGuests });
+  const handleAddGuest = (guestInput: NewGuestInput) => {
+    void executeWorkflow((opts) =>
+      addGuestAndReSolve(state, guestInput, ruleToggles, opts)
+    );
   };
 
   const handleToggleRule = (key: keyof ManualRuleToggles) => {
@@ -167,62 +193,102 @@ export default function App() {
     }));
   };
 
-  const activePopoverTableId = selectedTableId ?? hoveredTableId;
+  const handleReSolveWithRules = () => {
+    void executeWorkflow((opts) => reSolveWithRules(state, ruleToggles, opts));
+  };
+
+  const handleToggleLock = (guestId: string, tableId: string) => {
+    setState((prev) => {
+      const nextGuests = prev.guests.map((g) => {
+        if (g.guest_id !== guestId) return g;
+        return {
+          ...g,
+          locked_table_id: g.locked_table_id === tableId ? null : tableId,
+        };
+      });
+
+      if (!prev.active_plan) {
+        return { ...prev, guests: nextGuests };
+      }
+
+      const audit = auditPlanSnapshot(
+        prev.tables,
+        nextGuests,
+        prev.active_plan.assignments,
+        ruleToggles,
+        prev.meta.relaxed_rules
+      );
+
+      return {
+        ...prev,
+        guests: nextGuests,
+        active_plan: {
+          ...prev.active_plan,
+          hard_violations: audit.hard_violations,
+          conflicts: audit.conflicts,
+          suggested_relaxation: audit.suggested_relaxation,
+        },
+      };
+    });
+  };
+
+  const plan = state.active_plan;
+  const assignments = plan?.assignments ?? {};
+  const moved = plan?.moved ?? [];
+  const conflicts = plan?.conflicts ?? [];
+
+  const activePopoverTableId = selectedTableId;
   const activePopoverTable = useMemo(
-    () => plan.tables.find((t) => t.id === activePopoverTableId) ?? null,
-    [plan.tables, activePopoverTableId]
+    () => state.tables.find((t) => t.table_id === activePopoverTableId) ?? null,
+    [state.tables, activePopoverTableId]
   );
-  const activePopoverGuests = useMemo(
-    () =>
-      activePopoverTable
-        ? plan.guests.filter((g) => g.table_id === activePopoverTable.id)
-        : [],
-    [plan.guests, activePopoverTable]
-  );
+
+  const activePopoverGuests = useMemo(() => {
+    if (!activePopoverTable) return [];
+    return state.guests.filter(
+      (g) =>
+        g.rsvp_status === 'confirmed' &&
+        assignments[g.guest_id] === activePopoverTable.table_id
+    );
+  }, [state.guests, assignments, activePopoverTable]);
 
   return (
     <div className="app-shell">
       <KpiBar
         plan={plan}
+        tableCount={state.tables.length}
+        guests={state.guests}
         useMock={apiConfig.useMock}
         apiUrl={apiConfig.apiUrl}
         isSolving={isSolving}
       />
 
       <ControlPanel
-        activeScenario={plan.scenario}
+        activeMode={plan?.mode ?? null}
+        planStatus={plan?.status ?? 'UNKNOWN'}
         isSolving={isSolving}
         isDrawerOpen={isDrawerOpen}
         execution={execution}
-        conflict={plan.conflict}
+        conflicts={conflicts}
+        suggestedRelaxation={plan?.suggested_relaxation ?? null}
         errorMessage={errorMessage}
-        onSolveInitial={() => {
-          setSelectedTableId(null);
-          void runSolve('initial');
-        }}
-        onRsvpChaos={() => {
-          setSelectedTableId('T41');
-          void runSolve('rsvp_chaos');
-        }}
-        onForceImpossible={() => {
-          void runSolve('impossible');
-        }}
-        onApplyRelaxation={(relaxId) => {
-          setSelectedTableId('T41');
-          void runSolve('rsvp_chaos', { relaxConstraintId: relaxId });
-        }}
+        onSolveInitial={handleSolveInitial}
+        onRsvpChaos={handleRsvpChaos}
+        onForceImpossible={handleForceImpossible}
+        onApplyRelaxation={handleApplyRelaxation}
         onToggleDrawer={() => setIsDrawerOpen((prev) => !prev)}
         onResetDemo={handleResetDemo}
       />
 
       <main className="main-stage">
         <FloorplanSvg
-          tables={plan.tables}
-          guests={plan.guests}
-          moved={plan.moved}
+          tables={state.tables}
+          guests={state.guests}
+          assignments={assignments}
+          moved={moved}
+          conflicts={conflicts}
           selectedTableId={selectedTableId}
           hoveredTableId={hoveredTableId}
-          conflictTableId={plan.conflict?.conflicting_table_id}
           onSelectTable={setSelectedTableId}
           onHoverTable={setHoveredTableId}
         />
@@ -230,23 +296,27 @@ export default function App() {
         <TablePopover
           table={activePopoverTable}
           guests={activePopoverGuests}
-          isPinned={Boolean(selectedTableId && activePopoverTable?.id === selectedTableId)}
+          moved={moved}
+          relaxedRules={state.meta.relaxed_rules}
+          isPinned={Boolean(
+            selectedTableId && activePopoverTable?.table_id === selectedTableId
+          )}
           onClose={() => setSelectedTableId(null)}
           onToggleLock={handleToggleLock}
         />
 
         <RuleDrawer
           isOpen={isDrawerOpen}
-          tables={plan.tables}
-          guests={plan.guests}
+          tables={state.tables}
+          guests={state.guests}
+          assignments={assignments}
           ruleToggles={ruleToggles}
+          relaxedRules={state.meta.relaxed_rules}
           isSolving={isSolving}
           onClose={() => setIsDrawerOpen(false)}
           onAddGuest={handleAddGuest}
           onToggleRule={handleToggleRule}
-          onReSolveWithRules={() => {
-            void runSolve('custom', { guests: plan.guests });
-          }}
+          onReSolveWithRules={handleReSolveWithRules}
         />
       </main>
     </div>
