@@ -246,6 +246,7 @@ export default function App() {
   }, []);
 
   const handleReSolveWithRules = () => {
+    if (!apiConfig.useMock) return;
     void executeWorkflow((opts) => reSolveWithRules(state, ruleToggles, opts));
   };
 
@@ -466,6 +467,7 @@ export default function App() {
 
         <RuleDrawer
           isOpen={isDrawerOpen}
+          useMock={apiConfig.useMock}
           tables={state.tables}
           guests={state.guests}
           assignments={assignments}

@@ -18,7 +18,6 @@ import { auditPlanSnapshot, seatManualGuestInMock } from '../utils/seating';
  * Default to local mock mode so the demo runs standalone without deployed AWS infra.
  * Set USE_MOCK = false and configure VITE_API_URL at build/runtime to connect to API Gateway.
  */
-// export const USE_MOCK = true;
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 export const EVENT_ID = import.meta.env.VITE_EVENT_ID || 'shaadi-2026';
 
@@ -51,7 +50,7 @@ function buildImpossibleVipGuests(eventId: string): Guest[] {
       guest_id: 'G407',
       name: 'Prakash Luthra (VIP)',
       family_id: 'F52',
-      family_name: 'Luthra-VIP',
+      family_name: 'Luthra',
       side: 'groom',
       is_elder: true,
       wheelchair: false,
@@ -67,7 +66,7 @@ function buildImpossibleVipGuests(eventId: string): Guest[] {
       guest_id: 'G408',
       name: 'Devendra Luthra (VIP)',
       family_id: 'F52',
-      family_name: 'Luthra-VIP',
+      family_name: 'Luthra',
       side: 'groom',
       is_elder: true,
       wheelchair: false,
@@ -501,7 +500,7 @@ export async function addGuestAndReSolve(
     currentState.guests.reduce((max, g) => {
       const n = Number.parseInt(g.guest_id.replace(/\D+/g, ''), 10);
       return Number.isFinite(n) && n > max ? n : max;
-    }, 400) + 1;
+    }, 900) + 1;
 
   const newGuest: Guest = {
     event_id: eventId,
