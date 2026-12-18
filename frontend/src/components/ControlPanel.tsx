@@ -1,311 +1,363 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Guest, SolveMode, StepExecutionState } from '../types/contract';
+import type { PlanSnapshot, SolveMode, StepExecutionState } from '../types/contract';
+import { formatSolveTime } from './KpiBar';
 
 interface ControlPanelProps {
+  plan: PlanSnapshot | null;
+  tableCount: number;
+  confirmedGuests: number;
   activeMode: SolveMode | null;
   isSolving: boolean;
-  isDrawerOpen: boolean;
   execution: StepExecutionState;
+  diagnoseRan: boolean;
+  relaxedRules: string[];
   errorMessage: string | null;
-  guests: Guest[];
-  assignments: Record<string, string>;
   onSolveInitial: () => void;
   onRsvpChaos: () => void;
   onForceImpossible: () => void;
-  onToggleDrawer: () => void;
-  onResetDemo: () => void;
-  onSelectGuest: (guestId: string, tableId: string) => void;
 }
 
-function SearchIcon() {
+function GridSeatingIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <circle cx="7" cy="7" r="4.8" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M10.7 10.7L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <circle cx="5.5" cy="5.5" r="2.2" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="12.5" cy="5.5" r="2.2" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="5.5" cy="12.5" r="2.2" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="12.5" cy="12.5" r="2.2" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
 }
 
+function UserPlusIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <circle cx="7.2" cy="5.6" r="2.6" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M2.8 14.4C3.3 11.9 5.1 10.6 7.2 10.6C9.3 10.6 11.1 11.9 11.6 14.4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M13.8 6.5V10.5M11.8 8.5H15.8"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function ShieldAlertIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path
+        d="M9 2.3L14.6 4.7V8.7C14.6 12.1 12.2 14.9 9 15.8C5.8 14.9 3.4 12.1 3.4 8.7V4.7L9 2.3Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M9 6.3V9.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="9" cy="11.8" r="0.85" fill="currentColor" />
+    </svg>
+  );
+}
+
+function StepCheckIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <path
+        d="M3 7.2L5.7 9.9L11 4.4"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+type PipelineStageId = 'validate' | 'solve' | 'diagnose' | 'diff';
+type PipelineStageStatus = 'idle' | 'active' | 'done' | 'skipped' | 'diag-active' | 'diag-done';
+
+function resolvePipelineStageIndex(currentState: string): number {
+  const s = currentState.toLowerCase();
+  if (
+    s.includes('validate') ||
+    s.includes('precheck') ||
+    s.includes('addtable') ||
+    s.includes('persistrelax') ||
+    s.includes('reset') ||
+    s === 'starting...' ||
+    s === 'starting'
+  ) {
+    return 0;
+  }
+  if (s.includes('diagnose')) {
+    return 2;
+  }
+  if (
+    s.includes('diff') ||
+    s.includes('audit') ||
+    s.includes('loadinitial') ||
+    s.includes('relaxationapplied') ||
+    s.includes('initialplanready') ||
+    s.includes('markjobcompleted')
+  ) {
+    return 3;
+  }
+  if (s.includes('solve') || s.includes('feasibility') || s.includes('baseline')) {
+    return 1;
+  }
+  return -1;
+}
+
+function buildNarrativeText(
+  plan: PlanSnapshot | null,
+  tableCount: number,
+  confirmedGuests: number,
+  isSolving: boolean,
+  execution: StepExecutionState,
+  relaxedRules: string[]
+): string {
+  if (isSolving) {
+    return `AWS Step Functions executing ${execution.current_state} — running CP-SAT constraint solver…`;
+  }
+
+  if (!plan) {
+    return `${tableCount || 40} tables and ${confirmedGuests} confirmed guests ready. Run Step 1 to optimize initial seating.`;
+  }
+
+  if (plan.status === 'INFEASIBLE' || plan.status === 'UNKNOWN') {
+    const conflictCount = plan.conflicts.length;
+    return `Conflict diagnosed (${conflictCount} rule clash${conflictCount === 1 ? '' : 'es'}): OR-Tools MUS isolated the minimal unsatisfiable set — click Relax Rule to resolve.`;
+  }
+
+  const movedCount = plan.moved_count ?? plan.moved.length;
+  const formattedTime = formatSolveTime(plan.solve_ms);
+
+  if (plan.mode === 'relax') {
+    const relaxedLabel =
+      relaxedRules.length > 0 ? relaxedRules[relaxedRules.length - 1] : 'selected constraint';
+    return `Relaxed "${relaxedLabel}" and re-solved ${confirmedGuests} guests across ${tableCount} tables in ${formattedTime} with ${plan.hard_violations} hard violations.`;
+  }
+
+  if (plan.mode === 'rsvp') {
+    const comp = plan.naive_comparison;
+    if (comp && comp.naive_moved_count > 0) {
+      const reductionPct = Math.max(
+        0,
+        ((comp.naive_moved_count - movedCount) / comp.naive_moved_count) * 100
+      ).toFixed(1);
+      return `Added Table 41 overflow bay and seated ${confirmedGuests} guests moving only ${movedCount} guest${movedCount === 1 ? '' : 's'} — ${reductionPct}% fewer disruptions than a naïve reshuffle (${comp.naive_moved_count}).`;
+    }
+    return `Re-solved late RSVPs across ${tableCount} tables in ${formattedTime} — only ${movedCount} guest${movedCount === 1 ? '' : 's'} relocated (${plan.hard_violations} hard violations).`;
+  }
+
+  const seatedCount = Object.keys(plan.assignments).length || confirmedGuests;
+  return `Seated ${seatedCount} confirmed guests across ${tableCount} tables in ${formattedTime} with ${plan.hard_violations} hard violations (${plan.warm_seat_pct.toFixed(1)}% warm-zone match).`;
+}
+
 export function ControlPanel({
+  plan,
+  tableCount,
+  confirmedGuests,
   activeMode,
   isSolving,
-  isDrawerOpen,
   execution,
+  diagnoseRan,
+  relaxedRules,
   errorMessage,
-  guests,
-  assignments,
   onSolveInitial,
   onRsvpChaos,
   onForceImpossible,
-  onToggleDrawer,
-  onResetDemo,
-  onSelectGuest,
 }: ControlPanelProps) {
-  const [query, setQuery] = useState('');
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const searchContainerRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const step1Done =
+    plan !== null &&
+    (activeMode === 'rsvp' || activeMode === 'impossible' || activeMode === 'relax');
+  const step2Done =
+    plan !== null && (activeMode === 'impossible' || activeMode === 'relax');
 
-  const trimmedQuery = query.trim();
+  const step1Active = activeMode === 'initial';
+  const step2Active = activeMode === 'rsvp';
+  const step3Active = activeMode === 'impossible' || activeMode === 'relax';
 
-  const matches = useMemo(() => {
-    if (!trimmedQuery) return [];
-    const q = trimmedQuery.toLowerCase();
+  const narrative = buildNarrativeText(
+    plan,
+    tableCount,
+    confirmedGuests,
+    isSolving,
+    execution,
+    relaxedRules
+  );
 
-    return guests
-      .filter((guest) => {
-        const tableId = assignments[guest.guest_id] ?? '';
-        return (
-          guest.name.toLowerCase().includes(q) ||
-          guest.family_name.toLowerCase().includes(q) ||
-          guest.guest_id.toLowerCase().includes(q) ||
-          tableId.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => {
-        const aSeated = a.rsvp_status === 'confirmed' && Boolean(assignments[a.guest_id]);
-        const bSeated = b.rsvp_status === 'confirmed' && Boolean(assignments[b.guest_id]);
-        if (aSeated !== bSeated) return aSeated ? -1 : 1;
-        return a.name.localeCompare(b.name);
-      })
-      .slice(0, 8);
-  }, [guests, assignments, trimmedQuery]);
+  // Compute ASL pipeline trace stage states
+  const currentStageIdx = isSolving ? resolvePipelineStageIndex(execution.current_state) : -1;
+  const hasCompletedRun = !isSolving && (plan !== null || execution.status === 'SUCCEEDED');
 
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [trimmedQuery]);
-
-  useEffect(() => {
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const target = e.target as HTMLElement | null;
-        const isEditable =
-          target instanceof HTMLInputElement ||
-          target instanceof HTMLTextAreaElement ||
-          target instanceof HTMLSelectElement ||
-          Boolean(target?.isContentEditable);
-
-        if (!isEditable) {
-          e.preventDefault();
-          searchInputRef.current?.focus();
-          setIsDropdownOpen(true);
-        }
-        return;
-      }
-
-      if (e.key === 'Escape') {
-        if (isDropdownOpen || document.activeElement === searchInputRef.current) {
-          setIsDropdownOpen(false);
-          searchInputRef.current?.blur();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [isDropdownOpen]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        searchContainerRef.current &&
-        !searchContainerRef.current.contains(e.target as Node)
-      ) {
-        setIsDropdownOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const handleSelectResult = (guest: Guest) => {
-    const tableId = assignments[guest.guest_id];
-    if (!tableId || guest.rsvp_status !== 'confirmed') return;
-
-    setIsDropdownOpen(false);
-    setQuery('');
-    searchInputRef.current?.blur();
-    onSelectGuest(guest.guest_id, tableId);
-  };
-
-  const showDropdown = isDropdownOpen && trimmedQuery.length > 0;
+  const stages: Array<{ id: PipelineStageId; label: string; asl: string; status: PipelineStageStatus }> =
+    [
+      {
+        id: 'validate',
+        label: 'Validate',
+        asl: 'ValidateConstraints',
+        status: isSolving
+          ? currentStageIdx === 0
+            ? 'active'
+            : currentStageIdx > 0
+              ? 'done'
+              : 'idle'
+          : hasCompletedRun
+            ? 'done'
+            : 'idle',
+      },
+      {
+        id: 'solve',
+        label: 'Solve',
+        asl: 'SolveSeating',
+        status: isSolving
+          ? currentStageIdx === 1
+            ? 'active'
+            : currentStageIdx > 1
+              ? 'done'
+              : 'idle'
+          : hasCompletedRun
+            ? 'done'
+            : 'idle',
+      },
+      {
+        id: 'diagnose',
+        label: 'Diagnose & Relax',
+        asl: 'DiagnoseAndRelax',
+        status: isSolving
+          ? currentStageIdx === 2 || diagnoseRan
+            ? currentStageIdx === 2
+              ? 'diag-active'
+              : 'diag-done'
+            : 'skipped'
+          : hasCompletedRun
+            ? diagnoseRan
+              ? 'diag-done'
+              : 'skipped'
+            : 'idle',
+      },
+      {
+        id: 'diff',
+        label: 'Compute Diff',
+        asl: 'ComputeDiffAndSave',
+        status: isSolving
+          ? currentStageIdx === 3
+            ? 'active'
+            : 'idle'
+          : hasCompletedRun
+            ? 'done'
+            : 'idle',
+      },
+    ];
 
   return (
-    <section className="control-panel" aria-label="Demo Controls and Step Execution">
-      <div className="control-panel__bar">
-        <div className="control-panel__primary" role="group" aria-label="Primary solver scenarios">
+    <section className="workflow-bar" aria-label="Guided Seating Workflow and Pipeline Trace">
+      {/* Centered 3-Step Horizontal Stepper */}
+      <div className="stepper-row">
+        <div className="stepper-track" role="group" aria-label="3-Step Guided Seating Workflow">
           <button
             type="button"
-            className={`btn btn--action ${activeMode === 'initial' ? 'btn--primary' : 'btn--primary-idle'}`}
+            className={`step-card ${step1Active ? 'is-active' : ''} ${
+              step1Done ? 'is-done' : ''
+            }`}
             onClick={onSolveInitial}
             disabled={isSolving}
           >
-            Solve Initial Plan
+            <span className="step-card__icon">
+              {step1Done ? <StepCheckIcon /> : <GridSeatingIcon />}
+            </span>
+            <span className="step-card__body">
+              <span className="step-card__title">1. Initial Seating (400 Guests)</span>
+              <span className="step-card__meta">Baseline CP-SAT solve</span>
+            </span>
+            {step1Active && <span className="step-badge step-badge--amber">Current Step</span>}
           </button>
+
+          <span className="stepper-arrow" aria-hidden="true">
+            →
+          </span>
 
           <button
             type="button"
-            className={`btn btn--action ${activeMode === 'rsvp' ? 'btn--amber' : 'btn--amber-idle'}`}
+            className={`step-card ${step2Active ? 'is-active' : ''} ${
+              step2Done ? 'is-done' : ''
+            }`}
             onClick={onRsvpChaos}
             disabled={isSolving}
-            title="Last-Minute RSVP Chaos (+6 guests & Table 41)"
           >
-            RSVP Chaos
+            <span className="step-card__icon">
+              {step2Done ? <StepCheckIcon /> : <UserPlusIcon />}
+            </span>
+            <span className="step-card__body">
+              <span className="step-card__title">2. Late RSVPs (+6 Guests)</span>
+              <span className="step-card__meta">Overflow Table 41 · Minimal Moves</span>
+            </span>
+            {step2Active && <span className="step-badge step-badge--amber">Current Step</span>}
           </button>
+
+          <span className="stepper-arrow" aria-hidden="true">
+            →
+          </span>
 
           <button
             type="button"
-            className={`btn btn--action ${activeMode === 'impossible' ? 'btn--danger' : 'btn--danger-idle'}`}
+            className={`step-card step-card--conflict ${
+              step3Active ? (plan?.status === 'INFEASIBLE' ? 'is-conflict' : 'is-relaxed') : ''
+            }`}
             onClick={onForceImpossible}
             disabled={isSolving}
-            title="Force Impossible Constraint"
           >
-            Force Impossible
-          </button>
-        </div>
-
-        <div className="guest-search" ref={searchContainerRef}>
-          <div className="guest-search__input-wrap">
-            <span className="guest-search__icon" aria-hidden="true">
-              <SearchIcon />
+            <span className="step-card__icon">
+              <ShieldAlertIcon />
             </span>
-            <input
-              ref={searchInputRef}
-              type="search"
-              className="guest-search__input"
-              placeholder="Search guest, family, or table..."
-              aria-label="Search guest, family, or table"
-              aria-expanded={showDropdown}
-              aria-autocomplete="list"
-              value={query}
-              onFocus={() => setIsDropdownOpen(true)}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setIsDropdownOpen(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  setIsDropdownOpen(false);
-                  searchInputRef.current?.blur();
-                } else if (e.key === 'ArrowDown' && matches.length > 0) {
-                  e.preventDefault();
-                  setIsDropdownOpen(true);
-                  setActiveIndex((prev) => (prev + 1) % matches.length);
-                } else if (e.key === 'ArrowUp' && matches.length > 0) {
-                  e.preventDefault();
-                  setIsDropdownOpen(true);
-                  setActiveIndex((prev) => (prev - 1 + matches.length) % matches.length);
-                } else if (e.key === 'Enter' && showDropdown && matches[activeIndex]) {
-                  e.preventDefault();
-                  handleSelectResult(matches[activeIndex]);
-                }
-              }}
-            />
-            {query ? (
-              <button
-                type="button"
-                className="guest-search__clear"
-                aria-label="Clear guest search"
-                onClick={() => {
-                  setQuery('');
-                  searchInputRef.current?.focus();
-                }}
+            <span className="step-card__body">
+              <span className="step-card__title">3. Break a Rule (Conflict AI)</span>
+              <span className="step-card__meta">MUS Diagnosis · 1-Click Relax</span>
+            </span>
+            {step3Active && (
+              <span
+                className={`step-badge ${
+                  plan?.status === 'INFEASIBLE' ? 'step-badge--crimson' : 'step-badge--emerald'
+                }`}
               >
-                ×
-              </button>
-            ) : (
-              <kbd className="guest-search__kbd" aria-hidden="true">
-                /
-              </kbd>
+                {plan?.status === 'INFEASIBLE' ? 'Current Step' : 'Resolved'}
+              </span>
             )}
-          </div>
-
-          {showDropdown && (
-            <div className="guest-search__dropdown" role="listbox" aria-label="Matching guests">
-              {matches.length === 0 ? (
-                <div className="guest-search__empty">
-                  No guests matching “{trimmedQuery}”
-                </div>
-              ) : (
-                matches.map((guest, idx) => {
-                  const tableId = assignments[guest.guest_id] ?? null;
-                  const isSeated = guest.rsvp_status === 'confirmed' && Boolean(tableId);
-                  const isLocked = Boolean(guest.locked_table_id);
-
-                  return (
-                    <button
-                      key={guest.guest_id}
-                      type="button"
-                      role="option"
-                      aria-selected={idx === activeIndex}
-                      disabled={!isSeated}
-                      className={`guest-search__item ${idx === activeIndex ? 'is-active' : ''} ${!isSeated ? 'is-unseated' : ''}`}
-                      onMouseEnter={() => setActiveIndex(idx)}
-                      onClick={() => handleSelectResult(guest)}
-                    >
-                      <div className="guest-search__item-main">
-                        <span className="guest-search__name">{guest.name}</span>
-                        <span className="guest-search__family">{guest.family_name}</span>
-                        <span className={`side-pill side-pill--${guest.side}`}>
-                          {guest.side}
-                        </span>
-                      </div>
-
-                      <div className="guest-search__item-meta">
-                        {guest.is_elder && (
-                          <span className="search-tag search-tag--elder">Elder</span>
-                        )}
-                        {guest.wheelchair && (
-                          <span className="search-tag search-tag--wc">Wheelchair</span>
-                        )}
-                        {isLocked && (
-                          <span className="search-tag search-tag--locked">Locked</span>
-                        )}
-                        <span
-                          className={`guest-search__table-badge ${!isSeated ? 'is-unseated' : ''}`}
-                        >
-                          {isSeated ? tableId : guest.rsvp_status === 'cancelled' ? 'Left' : 'Unseated'}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          )}
+          </button>
         </div>
+      </div>
 
-        <div className="control-panel__secondary">
-          <button
-            type="button"
-            className={`btn ${isDrawerOpen ? 'btn--soft-active' : 'btn--soft'}`}
-            onClick={onToggleDrawer}
-          >
-            {isDrawerOpen ? 'Close Rules' : '+ Add Guest / Rules'}
-          </button>
+      {/* Narrative Banner + Compact ASL Pipeline Trace */}
+      <div className="workflow-meta-row">
+        <p
+          className={`narrative-banner ${
+            plan?.status === 'INFEASIBLE' ? 'is-conflict' : ''
+          }`}
+        >
+          {narrative}
+        </p>
 
-          <button
-            type="button"
-            className="btn btn--ghost"
-            onClick={onResetDemo}
-            disabled={isSolving}
-          >
-            Reset Demo
-          </button>
-
-          {/* Live Step Functions Status Pill */}
-          <div
-            className={`step-pill step-pill--${execution.status.toLowerCase()}`}
-            title={execution.execution_arn ?? 'Step Functions workflow status'}
-            role="status"
-          >
-            <span className="step-pill__dot" aria-hidden="true" />
-            <span className="step-pill__label">SFN ({execution.status}):</span>
-            <strong className="step-pill__step">{execution.current_state}</strong>
-          </div>
+        <div className="pipeline-trace" aria-label="AWS Step Functions ASL Pipeline Trace">
+          {stages.map((stage, idx) => (
+            <span key={stage.id} className="pipeline-trace__item">
+              {idx > 0 && (
+                <span className="pipeline-trace__sep" aria-hidden="true">
+                  →
+                </span>
+              )}
+              <span
+                className={`pipeline-node pipeline-node--${stage.status}`}
+                title={`ASL State: ${stage.asl}`}
+              >
+                <span className="pipeline-node__dot" aria-hidden="true" />
+                <span>{stage.label}</span>
+              </span>
+            </span>
+          ))}
         </div>
       </div>
 

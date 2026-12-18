@@ -4,6 +4,7 @@ import { formatMovedReason, getTableDisplayCoords } from '../utils/seating';
 
 export interface ActiveArrowInfo {
   moved: MovedGuest;
+  guestsOnRoute: MovedGuest[];
   midX: number;
   midY: number;
   pinned?: boolean;
@@ -18,7 +19,9 @@ interface DiffArrowsProps {
 }
 
 interface ComputedArrow {
-  moved: MovedGuest;
+  routeKey: string;
+  primary: MovedGuest;
+  guestsOnRoute: MovedGuest[];
   pathD: string;
   midX: number;
   midY: number;
@@ -42,19 +45,25 @@ export function DiffArrows({
       allPoints.push(pos);
     }
 
-    const pairOffsetCount = new Map<string, number>();
+    // Group moves sharing the same (from_table -> to_table) corridor cleanly
+    const routeGroups = new Map<string, MovedGuest[]>();
+    for (const item of moved) {
+      if (!item.from_table || item.from_table === item.to_table) continue;
+      if (!displayById.has(item.from_table) || !displayById.has(item.to_table)) continue;
+      const key = `${item.from_table}->${item.to_table}`;
+      const list = routeGroups.get(key) ?? [];
+      list.push(item);
+      routeGroups.set(key, list);
+    }
+
     const placedPills: Array<{ x: number; y: number }> = [];
     const results: ComputedArrow[] = [];
+    let routeIdx = 0;
 
-    for (const item of moved) {
-      if (!item.from_table) continue;
-      const from = displayById.get(item.from_table);
-      const to = displayById.get(item.to_table);
-      if (!from || !to || item.from_table === item.to_table) continue;
-
-      const pairKey = `${item.from_table}->${item.to_table}`;
-      const idx = pairOffsetCount.get(pairKey) ?? 0;
-      pairOffsetCount.set(pairKey, idx + 1);
+    for (const [routeKey, guestsOnRoute] of routeGroups.entries()) {
+      const primary = guestsOnRoute[0];
+      const from = displayById.get(primary.from_table!)!;
+      const to = displayById.get(primary.to_table)!;
 
       const dx = to.x - from.x;
       const dy = to.y - from.y;
@@ -62,7 +71,7 @@ export function DiffArrows({
       const ux = dx / dist;
       const uy = dy / dist;
 
-      // Trim cleanly outside the r=50 table halo
+      // Trim cleanly outside the r=50 table ring
       const startX = from.x + ux * 54;
       const startY = from.y + uy * 54;
       const endX = to.x - ux * 58;
@@ -70,33 +79,43 @@ export function DiffArrows({
 
       const nx = -uy;
       const ny = ux;
-      const curveDirection = idx % 2 === 0 ? 1 : -1;
-      const curveMagnitude = 76 + Math.floor(idx / 2) * 38;
+      const curveDirection = routeIdx % 2 === 0 ? 1 : -1;
+      const curveMagnitude = Math.min(115, Math.max(70, dist * 0.14));
       const ctrlX = (startX + endX) / 2 + nx * curveMagnitude * curveDirection;
       const ctrlY = (startY + endY) / 2 + ny * curveMagnitude * curveDirection;
 
       const midX = 0.25 * startX + 0.5 * ctrlX + 0.25 * endX;
       const midY = 0.25 * startY + 0.5 * ctrlY + 0.25 * endY;
 
-      // Find a non-overlapping pill position near the curve midpoint
       let pillX = midX;
       let pillY = midY;
-      for (let step = 0; step < 8; step++) {
+      // Avoid table circles/badges, other pills, and zone header banners
+      const zoneHeaderRects = [
+        { minX: 40, maxX: 380, minY: 344, maxY: 384 },
+        { minX: 374, maxX: 700, minY: 636, maxY: 678 },
+      ];
+      for (let step = 0; step < 16; step++) {
         const collidesTable = allPoints.some(
-          (pt) => Math.abs(pt.x - pillX) < 88 && Math.abs(pt.y - pillY) < 74
+          (pt) => Math.abs(pt.x - pillX) < 120 && pt.y - 76 < pillY + 20 && pt.y + 60 > pillY - 20
+        );
+        const collidesZoneLabel = zoneHeaderRects.some(
+          (r) => pillX + 108 > r.minX && pillX - 108 < r.maxX && pillY + 20 > r.minY && pillY - 20 < r.maxY
         );
         const collidesPill = placedPills.some(
-          (p) => Math.abs(p.x - pillX) < 134 && Math.abs(p.y - pillY) < 34
+          (p) => Math.abs(p.x - pillX) < 196 && Math.abs(p.y - pillY) < 42
         );
-        if (!collidesTable && !collidesPill) break;
-        const nudge = (step + 1) * 26 * (step % 2 === 0 ? 1 : -1);
+        if (!collidesTable && !collidesZoneLabel && !collidesPill) break;
+        const nudge = (Math.floor(step / 2) + 1) * 32 * (step % 2 === 0 ? 1 : -1);
         pillX = midX + nx * nudge;
         pillY = midY + ny * nudge;
       }
       placedPills.push({ x: pillX, y: pillY });
+      routeIdx += 1;
 
       results.push({
-        moved: item,
+        routeKey,
+        primary,
+        guestsOnRoute,
         pathD: `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`,
         midX,
         midY,
@@ -113,7 +132,7 @@ export function DiffArrows({
   }
 
   return (
-    <g className="diff-arrows-layer" aria-label="Moved guest diff arrows">
+    <g className="diff-arrows-layer" aria-label="Relocated guest arcs">
       <defs>
         <marker
           id="diff-arrowhead"
@@ -123,7 +142,7 @@ export function DiffArrows({
           refY="4.5"
           orient="auto"
         >
-          <polygon points="0 0, 12 4.5, 0 9" fill="#d97706" />
+          <polygon points="0 0, 12 4.5, 0 9" fill="#B45309" />
         </marker>
         <marker
           id="diff-arrowhead-active"
@@ -133,24 +152,30 @@ export function DiffArrows({
           refY="5"
           orient="auto"
         >
-          <polygon points="0 0, 13 5, 0 10" fill="#92400e" />
+          <polygon points="0 0, 13 5, 0 10" fill="#92400E" />
         </marker>
       </defs>
 
       {arrows.map((arrow) => {
-        const isActive = activeArrow?.moved.guest_id === arrow.moved.guest_id;
-        const badgeLabel = `${arrow.moved.guest_id}: ${arrow.moved.from_table} → ${arrow.moved.to_table}`;
-        const pillWidth = Math.max(126, badgeLabel.length * 7.2 + 20);
+        const isActive =
+          activeArrow?.moved.from_table === arrow.primary.from_table &&
+          activeArrow?.moved.to_table === arrow.primary.to_table;
+        const count = arrow.guestsOnRoute.length;
+        const pillText = `Relocated (${count} ${count === 1 ? 'Guest' : 'Guests'})`;
+        const routeSubtext = `${arrow.primary.from_table} → ${arrow.primary.to_table}`;
+        const fullLabel = `${pillText} · ${routeSubtext}`;
+        const pillWidth = Math.max(206, fullLabel.length * 7.8 + 32);
 
         const info: ActiveArrowInfo = {
-          moved: arrow.moved,
+          moved: arrow.primary,
+          guestsOnRoute: arrow.guestsOnRoute,
           midX: arrow.pillX,
           midY: arrow.pillY,
         };
 
         return (
           <g
-            key={`${arrow.moved.guest_id}-${arrow.moved.from_table}-${arrow.moved.to_table}`}
+            key={arrow.routeKey}
             className={`diff-arrow-item ${isActive ? 'is-hovered' : ''}`}
             onPointerEnter={(e) => {
               if (e.pointerType !== 'touch') {
@@ -168,63 +193,67 @@ export function DiffArrows({
             }}
             style={{ cursor: 'pointer' }}
           >
-            {/* Wide invisible touch hit target */}
+            {/* Wide invisible hit area */}
             <path d={arrow.pathD} fill="none" stroke="transparent" strokeWidth={32} />
 
-            {/* Soft contrast halo under-stroke */}
+            {/* Soft warm amber glow under-stroke */}
             <path
               d={arrow.pathD}
               fill="none"
-              stroke={isActive ? 'rgba(146, 64, 14, 0.34)' : 'rgba(217, 119, 6, 0.24)'}
+              stroke={isActive ? 'rgba(180, 83, 9, 0.32)' : 'rgba(245, 158, 11, 0.28)'}
               strokeWidth={isActive ? 12 : 9}
               strokeLinecap="round"
             />
 
-            {/* Crisp white outline for legibility over grid lines */}
+            {/* Crisp white outline for clarity over zone lines */}
             <path
               d={arrow.pathD}
               fill="none"
-              stroke="#ffffff"
+              stroke="#FFFFFF"
               strokeWidth={isActive ? 6.5 : 5.5}
               strokeLinecap="round"
-              opacity={0.78}
+              opacity={0.92}
             />
 
-            {/* Animated curved SVG arrow */}
+            {/* Smooth curved amber SVG arc */}
             <path
               d={arrow.pathD}
               className="diff-arrow-path"
               fill="none"
-              stroke={isActive ? '#92400e' : '#d97706'}
-              strokeWidth={isActive ? 4.4 : 3.5}
-              strokeDasharray="10 6"
+              stroke={isActive ? '#92400E' : '#D97706'}
+              strokeWidth={isActive ? 4 : 3.2}
+              strokeDasharray="9 5"
               strokeLinecap="round"
               markerEnd={isActive ? 'url(#diff-arrowhead-active)' : 'url(#diff-arrowhead)'}
             />
 
-            {/* Non-overlapping route pill */}
+            {/* Relocated (N Guest) Pill */}
             <g transform={`translate(${arrow.pillX.toFixed(1)}, ${arrow.pillY.toFixed(1)})`}>
               <rect
                 x={-pillWidth / 2}
-                y={-14}
+                y={-17}
                 width={pillWidth}
-                height={28}
-                rx={14}
-                fill={isActive ? '#92400e' : '#fffbeb'}
-                stroke={isActive ? '#78350f' : '#d97706'}
+                height={34}
+                rx={17}
+                fill={isActive ? '#92400E' : '#FFFBEB'}
+                stroke={isActive ? '#78350F' : '#D97706'}
                 strokeWidth={2}
               />
               <text
                 x={0}
                 y={4.5}
                 textAnchor="middle"
-                fontSize={11}
+                fontSize={13}
                 fontWeight={800}
-                fill={isActive ? '#ffffff' : '#92400e'}
+                fill={isActive ? '#FFFFFF' : '#92400E'}
               >
-                {badgeLabel}
+                {fullLabel}
               </text>
-              <title>{`${arrow.moved.name}: ${formatMovedReason(arrow.moved.reason)} (${arrow.moved.reason})`}</title>
+              <title>
+                {arrow.guestsOnRoute
+                  .map((g) => `${g.name} (${g.guest_id}): ${formatMovedReason(g.reason)}`)
+                  .join('\n')}
+              </title>
             </g>
           </g>
         );

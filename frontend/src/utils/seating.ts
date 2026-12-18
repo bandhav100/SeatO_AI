@@ -24,22 +24,22 @@ export const MOVED_REASON_LABELS: Record<MovedReason, string> = {
  * SVG floorplan coordinates with generous vertical padding under zone headers.
  */
 export function getTableDisplayCoords(table: Pick<Table, 'x' | 'y'>): { x: number; y: number } {
-  const x = 128 + ((table.x - 100) / 120) * 152;
+  const x = 118 + ((table.x - 100) / 120) * 166;
   const rawY = table.y;
   let y: number;
 
   if (rawY <= 165) {
-    y = 190 + (rawY - 110) * 1.29;
+    y = 138 + (rawY - 110) * 1.15;
   } else if (rawY <= 275) {
-    y = 332 + (rawY - 220) * 1.29;
+    y = 268 + (rawY - 220) * 1.15;
   } else if (rawY <= 385) {
-    y = 550 + (rawY - 330) * 1.29;
+    y = 444 + (rawY - 330) * 1.15;
   } else if (rawY <= 495) {
-    y = 692 + (rawY - 440) * 1.29;
+    y = 576 + (rawY - 440) * 1.15;
   } else if (rawY <= 600) {
-    y = 904 + (rawY - 550) * 1.29;
+    y = 738 + (rawY - 550) * 1.15;
   } else {
-    y = 1122 + (rawY - 650) * 1.29;
+    y = 906 + (rawY - 650) * 1.15;
   }
 
   return { x, y };

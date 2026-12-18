@@ -21,7 +21,6 @@ interface TableStats {
   elderCount: number;
   lockedCount: number;
   newRsvpCount: number;
-  dominantSide: FamilySide | 'empty';
 }
 
 interface KeepApartArc {
@@ -33,25 +32,31 @@ interface KeepApartArc {
 }
 
 const SIDE_COLOR: Record<FamilySide, string> = {
-  bride: '#db2777',
-  groom: '#2563eb',
-  mutual: '#7c3aed',
+  bride: '#BE123C',
+  groom: '#1D4ED8',
+  mutual: '#7E22CE',
 };
 
 const ZONE_BORDER: Record<Table['zone'], { stroke: string; dash?: string }> = {
-  warm: { stroke: '#d97706' },
-  neutral: { stroke: '#94a3b8' },
-  draught: { stroke: '#2563eb', dash: '6 4' },
+  warm: { stroke: '#F59E0B' },
+  neutral: { stroke: '#D6C7B2' },
+  draught: { stroke: '#0369A1', dash: '5 4' },
 };
 
-const VIEWBOX_WIDTH = 1320;
+const VIEWBOX_WIDTH = 1400;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 2.5;
 
-/** Crisp SVG icon paths centered at (0,0) in a ~14x14 box */
 function SvgWheelchairIcon({ x = 0, y = 0 }: { x?: number; y?: number }) {
   return (
-    <g transform={`translate(${x}, ${y})`} fill="none" stroke="#ffffff" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+    <g
+      transform={`translate(${x}, ${y})`}
+      fill="none"
+      stroke="#ffffff"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <circle cx={0.5} cy={-4.5} r={1.4} fill="#ffffff" stroke="none" />
       <path d="M -0.5 -2 L -0.5 1.5 L 3 1.5 L 4.3 4.5" />
       <path d="M -2.5 0.5 A 3.4 3.4 0 1 0 2 3.8" />
@@ -63,7 +68,7 @@ function SvgElderStarIcon({ x = 0, y = 0 }: { x?: number; y?: number }) {
   return (
     <polygon
       transform={`translate(${x}, ${y})`}
-      points="0,-5.5 1.6,-1.8 5.5,-1.5 2.5,1.1 3.4,5 0,2.9 -3.4,5 -2.5,1.1 -5.5,-1.5 -1.6,-1.8"
+      points="0,-5.2 1.5,-1.7 5.2,-1.4 2.3,1.1 3.2,4.8 0,2.8 -3.2,4.8 -2.3,1.1 -5.2,-1.4 -1.5,-1.7"
       fill="#ffffff"
     />
   );
@@ -71,10 +76,17 @@ function SvgElderStarIcon({ x = 0, y = 0 }: { x?: number; y?: number }) {
 
 function SvgLockPinIcon({ x = 0, y = 0 }: { x?: number; y?: number }) {
   return (
-    <g transform={`translate(${x}, ${y})`} fill="none" stroke="#ffffff" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-      <rect x={-3.6} y={-0.8} width={7.2} height={5.4} rx={1.2} fill="#ffffff" stroke="none" />
-      <path d="M -2.2 -0.8 V -2.6 A 2.2 2.2 0 0 1 2.2 -2.6 V -0.8" />
-      <circle cx={0} cy={1.9} r={0.9} fill="#4338ca" stroke="none" />
+    <g
+      transform={`translate(${x}, ${y})`}
+      fill="none"
+      stroke="#ffffff"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x={-3.5} y={-0.8} width={7} height={5.2} rx={1.2} fill="#ffffff" stroke="none" />
+      <path d="M -2.1 -0.8 V -2.5 A 2.1 2.1 0 0 1 2.1 -2.5 V -0.8" />
+      <circle cx={0} cy={1.8} r={0.85} fill="#475569" stroke="none" />
     </g>
   );
 }
@@ -93,9 +105,7 @@ export function FloorplanSvg({
   const [hoveredArrow, setHoveredArrow] = useState<ActiveArrowInfo | null>(null);
   const [pinnedArrow, setPinnedArrow] = useState<ActiveArrowInfo | null>(null);
   const [showAllKeepApart, setShowAllKeepApart] = useState(false);
-  const [isLegendOpen, setIsLegendOpen] = useState(false);
 
-  // Zoom & Pan state for tablet/desktop exploration
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -111,9 +121,9 @@ export function FloorplanSvg({
     () => tables.some((t) => !t.is_base),
     [tables]
   );
-  const viewBoxHeight = hasAddedCapacityTable ? 1228 : 1058;
+  // Wide aspect ratio matching desktop stage while keeping breathing room for bottom floating controls
+  const viewBoxHeight = hasAddedCapacityTable ? 1074 : 924;
 
-  // Clear pinned arrow when moved list clears
   useEffect(() => {
     if (moved.length === 0) {
       setPinnedArrow(null);
@@ -147,7 +157,6 @@ export function FloorplanSvg({
     setPan({ x: 0, y: 0 });
   }, []);
 
-  // Smooth wheel / trackpad pinch zoom
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -167,8 +176,11 @@ export function FloorplanSvg({
   }, [clampPan]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Ignore pointer capture when pressing zoom controls or tooltip close
-    if ((e.target as HTMLElement).closest('.floorplan-zoom-controls, .diff-arrow-tooltip')) {
+    if (
+      (e.target as HTMLElement).closest(
+        '.floorplan-zoom-bar, .floorplan-floating-legend, .diff-arrow-tooltip'
+      )
+    ) {
       return;
     }
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -223,10 +235,7 @@ export function FloorplanSvg({
     }
   };
 
-  const movedGuestIds = useMemo(
-    () => new Set(moved.map((m) => m.guest_id)),
-    [moved]
-  );
+  const movedGuestIds = useMemo(() => new Set(moved.map((m) => m.guest_id)), [moved]);
 
   const conflictTableIds = useMemo(() => {
     const ids = new Set<string>();
@@ -267,25 +276,12 @@ export function FloorplanSvg({
       let elderCount = 0;
       let lockedCount = 0;
       let newRsvpCount = 0;
-      const sideCounts: Record<FamilySide, number> = { bride: 0, groom: 0, mutual: 0 };
 
       for (const g of seated) {
         if (g.wheelchair) wheelchairUsed += 1;
         if (g.is_elder) elderCount += 1;
         if (g.locked_table_id === t.table_id) lockedCount += 1;
         if (g.cohort === 'chaos_rsvp' || g.cohort === 'manual') newRsvpCount += 1;
-        sideCounts[g.side] += 1;
-      }
-
-      let dominantSide: TableStats['dominantSide'] = 'empty';
-      if (seated.length > 0) {
-        if (sideCounts.bride >= sideCounts.groom && sideCounts.bride >= sideCounts.mutual) {
-          dominantSide = 'bride';
-        } else if (sideCounts.groom >= sideCounts.mutual) {
-          dominantSide = 'groom';
-        } else {
-          dominantSide = 'mutual';
-        }
       }
 
       result.set(t.table_id, {
@@ -294,13 +290,11 @@ export function FloorplanSvg({
         elderCount,
         lockedCount,
         newRsvpCount,
-        dominantSide,
       });
     }
     return result;
   }, [tables, guestsByTable]);
 
-  // Keep-apart curves: either for hovered/selected table or all tables when toggled on
   const activeInspectTableId = selectedTableId ?? hoveredTableId;
   const keepApartArcs = useMemo<KeepApartArc[]>(() => {
     const sourceTables = showAllKeepApart
@@ -313,6 +307,8 @@ export function FloorplanSvg({
 
     const arcs: KeepApartArc[] = [];
     const seenPairs = new Set<string>();
+    const allTablePts = Array.from(displayById.values());
+    const placedLabels: Array<{ x: number; y: number }> = [];
 
     for (const sourceTable of sourceTables) {
       const sourceGuests = guestsByTable.get(sourceTable.table_id) ?? [];
@@ -335,6 +331,8 @@ export function FloorplanSvg({
           if (seenPairs.has(pairKey)) continue;
           seenPairs.add(pairKey);
 
+          const isSameTable = sourceTable.table_id === targetTid;
+          const isOverflowSameTable = isSameTable && !sourceTable.is_base;
           const dx = targetPos.x - srcPos.x;
           const dy = targetPos.y - srcPos.y;
           const dist = Math.hypot(dx, dy) || 1;
@@ -344,23 +342,52 @@ export function FloorplanSvg({
 
           const mx = (srcPos.x + targetPos.x) / 2 + nx * offset;
           const my = (srcPos.y + targetPos.y) / 2 + ny * offset;
-          const pathD =
-            sourceTable.table_id === targetTid
-              ? `M ${srcPos.x - 22} ${srcPos.y - 36} C ${srcPos.x - 48} ${srcPos.y - 94}, ${srcPos.x + 48} ${srcPos.y - 94}, ${srcPos.x + 22} ${srcPos.y - 36}`
+          const pathD = isOverflowSameTable
+            ? `M ${srcPos.x - 44} ${srcPos.y - 20} C ${srcPos.x - 148} ${srcPos.y - 52}, ${srcPos.x - 148} ${srcPos.y + 52}, ${srcPos.x - 44} ${srcPos.y + 20}`
+            : isSameTable
+              ? `M ${srcPos.x - 24} ${srcPos.y - 42} C ${srcPos.x - 54} ${srcPos.y - 110}, ${srcPos.x + 54} ${srcPos.y - 110}, ${srcPos.x + 24} ${srcPos.y - 42}`
               : `M ${srcPos.x} ${srcPos.y} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${targetPos.x} ${targetPos.y}`;
+
+          const baseMidX = isOverflowSameTable
+            ? srcPos.x - 152
+            : isSameTable
+              ? srcPos.x
+              : 0.25 * srcPos.x + 0.5 * mx + 0.25 * targetPos.x;
+          const baseMidY = isOverflowSameTable
+            ? srcPos.y
+            : isSameTable
+              ? srcPos.y - 92
+              : 0.25 * srcPos.y + 0.5 * my + 0.25 * targetPos.y;
+
+          let midX = baseMidX;
+          let midY = baseMidY;
+          if (!isSameTable) {
+            for (let step = 0; step < 16; step++) {
+              const hitsHeader = midY - 14 < 66;
+              const hitsTable = allTablePts.some((pt) => {
+                const hitsCircle =
+                  Math.abs(pt.x - midX) < 96 && Math.abs(pt.y - midY) < 58;
+                const hitsTopBadges =
+                  Math.abs(pt.x - midX) < 82 && midY + 14 > pt.y - 72 && midY - 14 < pt.y - 44;
+                return hitsCircle || hitsTopBadges;
+              });
+              const hitsLabel = placedLabels.some(
+                (p) => Math.abs(p.x - midX) < 122 && Math.abs(p.y - midY) < 30
+              );
+              if (!hitsHeader && !hitsTable && !hitsLabel) break;
+              const nudge = (Math.floor(step / 2) + 1) * 26 * (step % 2 === 0 ? 1 : -1);
+              midX = baseMidX + nx * nudge;
+              midY = baseMidY + ny * nudge;
+            }
+          }
+          placedLabels.push({ x: midX, y: midY });
 
           arcs.push({
             id: pairKey,
             pathD,
             label: `${g.guest_id} ↔ ${targetGuest.guest_id}`,
-            midX:
-              sourceTable.table_id === targetTid
-                ? srcPos.x
-                : 0.25 * srcPos.x + 0.5 * mx + 0.25 * targetPos.x,
-            midY:
-              sourceTable.table_id === targetTid
-                ? srcPos.y - 78
-                : 0.25 * srcPos.y + 0.5 * my + 0.25 * targetPos.y,
+            midX,
+            midY,
           });
         }
       }
@@ -378,108 +405,18 @@ export function FloorplanSvg({
     assignments,
   ]);
 
+  const relocatedCount = useMemo(
+    () => moved.filter((m) => m.from_table && m.from_table !== m.to_table).length,
+    [moved]
+  );
   const movedFromSet = useMemo(
     () => new Set(moved.map((m) => m.from_table).filter(Boolean) as string[]),
     [moved]
   );
   const movedToSet = useMemo(() => new Set(moved.map((m) => m.to_table)), [moved]);
 
-  const renderLegendDetails = () => (
-    <>
-      <span className="legend-group">
-        <span className="legend-item">
-          <span className="legend-swatch legend-swatch--warm" /> Warm
-        </span>
-        <span className="legend-item">
-          <span className="legend-swatch legend-swatch--neutral" /> Central
-        </span>
-        <span className="legend-item">
-          <span className="legend-swatch legend-swatch--draught" /> Draught
-        </span>
-      </span>
-      <span className="legend-divider" />
-      <span className="legend-group">
-        <span className="legend-item">
-          <span className="legend-dot legend-dot--bride" /> Bride
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot legend-dot--groom" /> Groom
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot legend-dot--mutual" /> Mutual
-        </span>
-      </span>
-      <span className="legend-divider" />
-      <span className="legend-group">
-        <span className="legend-item">
-          <span className="legend-badge-chip legend-badge-chip--wc" aria-hidden="true">
-            <svg width="12" height="12" viewBox="-7 -7 14 14">
-              <SvgWheelchairIcon />
-            </svg>
-          </span>
-          Wheelchair
-        </span>
-        <span className="legend-item">
-          <span className="legend-badge-chip legend-badge-chip--elder" aria-hidden="true">
-            <svg width="12" height="12" viewBox="-7 -7 14 14">
-              <SvgElderStarIcon />
-            </svg>
-          </span>
-          Elder
-        </span>
-        <span className="legend-item">
-          <span className="legend-badge-chip legend-badge-chip--lock" aria-hidden="true">
-            <svg width="12" height="12" viewBox="-7 -7 14 14">
-              <SvgLockPinIcon />
-            </svg>
-          </span>
-          Locked
-        </span>
-      </span>
-    </>
-  );
-
   return (
     <div className="floorplan-wrapper">
-      <div className="floorplan-legend" aria-label="Floorplan Legend">
-        {/* Compact inline legend on wide/landscape screens */}
-        <div className="legend-inline-items">{renderLegendDetails()}</div>
-
-        {/* Collapsible legend trigger on narrower/portrait screens */}
-        <div className="legend-compact-trigger-wrap">
-          <button
-            type="button"
-            className={`legend-popover-btn ${isLegendOpen ? 'is-active' : ''}`}
-            onClick={() => setIsLegendOpen((prev) => !prev)}
-            aria-expanded={isLegendOpen}
-          >
-            <span>Legend</span>
-            <span aria-hidden="true">{isLegendOpen ? '▲' : '▼'}</span>
-          </button>
-          {isLegendOpen && (
-            <div className="legend-popover" role="region" aria-label="Floorplan Legend Details">
-              {renderLegendDetails()}
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          className={`legend-toggle-btn ${showAllKeepApart ? 'is-active' : ''}`}
-          onClick={() => setShowAllKeepApart((prev) => !prev)}
-          title="Toggle dotted red keep-apart curves for all tables"
-        >
-          <span className="legend-keepapart-line" />
-          {showAllKeepApart ? 'Hide Keep-Apart' : 'Keep-Apart Links'}
-        </button>
-
-        {hasDiffMode && (
-          <span className="legend-diff-badge">
-            Diff Focus · {moved.length} moved
-          </span>
-        )}
-      </div>
-
       <div
         ref={stageRef}
         className={`floorplan-svg-stage ${zoom > 1 ? 'is-pannable' : ''}`}
@@ -488,40 +425,6 @@ export function FloorplanSvg({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
       >
-        {/* Touch-friendly Zoom Controls */}
-        <div className="floorplan-zoom-controls" aria-label="Floorplan Zoom Controls">
-          <button
-            type="button"
-            className="zoom-btn"
-            onClick={() => updateZoom(zoom + 0.35)}
-            disabled={zoom >= MAX_ZOOM}
-            aria-label="Zoom in"
-            title="Zoom in"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="zoom-btn zoom-btn--reset"
-            onClick={resetZoom}
-            disabled={zoom === 1 && pan.x === 0 && pan.y === 0}
-            aria-label="Reset zoom"
-            title="Reset zoom to 100%"
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <button
-            type="button"
-            className="zoom-btn"
-            onClick={() => updateZoom(zoom - 0.35)}
-            disabled={zoom <= MIN_ZOOM}
-            aria-label="Zoom out"
-            title="Zoom out"
-          >
-            −
-          </button>
-        </div>
-
         <div
           className="floorplan-svg-viewport"
           style={{
@@ -532,7 +435,7 @@ export function FloorplanSvg({
             className="floorplan-svg"
             viewBox={`0 0 ${VIEWBOX_WIDTH} ${viewBoxHeight}`}
             role="img"
-            aria-label="Wedding Ballroom Seating Floorplan"
+            aria-label="Flat 2D Architectural Banquet Hall Floorplan"
             onClick={(e) => {
               if (didPanRef.current) {
                 didPanRef.current = false;
@@ -544,109 +447,275 @@ export function FloorplanSvg({
               }
             }}
           >
-            {/* Architectural Zone Enclosures with generous >= 34px header padding */}
-            <g className="zone-bands">
-              {/* Warm Indoor Zone (T01-T16) */}
+            {/* Outer Warm-Stone Architectural Banquet Hall Frame */}
+            <rect
+              x={16}
+              y={8}
+              width={1368}
+              height={hasAddedCapacityTable ? 1002 : 856}
+              rx={20}
+              fill="#FFFDF9"
+              stroke="#D6C7B2"
+              strokeWidth={2}
+            />
+
+            {/* Subtle architectural inner trim line */}
+            <rect
+              x={26}
+              y={18}
+              width={1348}
+              height={hasAddedCapacityTable ? 982 : 836}
+              rx={15}
+              fill="none"
+              stroke="#EFE7DC"
+              strokeWidth={1}
+            />
+
+            {/* Top Center: GRAND MANDAP & STAGE flanked by Warm Zone banners */}
+            <g className="mandap-header-strip">
+              {/* Left Warm Zone Flanking Pill */}
               <rect
-                x={44}
-                y={60}
-                width={1232}
-                height={344}
-                rx={18}
-                fill="#fffbeb"
-                stroke="#d97706"
-                strokeWidth={2.2}
+                x={40}
+                y={22}
+                width={394}
+                height={34}
+                rx={10}
+                fill="#FEF3C7"
+                stroke="#D97706"
+                strokeWidth={1.3}
               />
-              <text x={66} y={85} fontSize={12.5} fontWeight={800} fill="#b45309" letterSpacing="0.06em">
-                WARM INDOOR · HEATER ZONE (NEAR MANDAP)
+              <text
+                x={237}
+                y={43.5}
+                textAnchor="middle"
+                fontSize={12.5}
+                fontWeight={800}
+                fill="#92400E"
+                letterSpacing="0.05em"
+              >
+                WARM ZONE — ELDERS PREFERRED
               </text>
 
-              {/* Central Hall Zone (T17-T34) */}
+              {/* Center Minimalist GRAND MANDAP & STAGE */}
+              <rect
+                x={452}
+                y={18}
+                width={496}
+                height={42}
+                rx={12}
+                fill="#FAF5EC"
+                stroke="#C9B499"
+                strokeWidth={1.7}
+              />
               <path
-                d="M 44 420 L 1276 420 L 1276 760 L 352 760 L 352 974 L 44 974 Z"
-                fill="#f8fafc"
-                stroke="#94a3b8"
-                strokeWidth={2}
+                d="M 472 39 H 502 M 898 39 H 928"
+                stroke="#B89F80"
+                strokeWidth={1.5}
+                strokeLinecap="round"
+              />
+              <text
+                x={700}
+                y={44.5}
+                textAnchor="middle"
+                fontSize={16}
+                fontWeight={700}
+                fill="#291D14"
+                letterSpacing="0.14em"
+                style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+              >
+                GRAND MANDAP &amp; STAGE
+              </text>
+
+              {/* Right Warm Zone Flanking Pill */}
+              <rect
+                x={966}
+                y={22}
+                width={394}
+                height={34}
+                rx={10}
+                fill="#FEF3C7"
+                stroke="#D97706"
+                strokeWidth={1.3}
+              />
+              <text
+                x={1163}
+                y={43.5}
+                textAnchor="middle"
+                fontSize={12.5}
+                fontWeight={800}
+                fill="#92400E"
+                letterSpacing="0.05em"
+              >
+                WARM ZONE — ELDERS PREFERRED
+              </text>
+            </g>
+
+            {/* Architectural Zone Enclosures */}
+            <g className="zone-bands">
+              {/* Warm Zone Region (T01-T16) */}
+              <rect
+                x={40}
+                y={60}
+                width={1320}
+                height={276}
+                rx={16}
+                fill="#FEF3C7"
+                fillOpacity={0.5}
+                stroke="#D97706"
+                strokeWidth={1.5}
+              />
+
+              {/* Central Hall Neutral Region (T17-T34) */}
+              <path
+                d="M 40 346 L 1360 346 L 1360 626 L 366 626 L 366 800 L 40 800 Z"
+                fill="#FFFFFF"
+                stroke="#D6C7B2"
+                strokeWidth={1.5}
                 strokeLinejoin="round"
               />
-              <text x={66} y={445} fontSize={12.5} fontWeight={800} fill="#475569" letterSpacing="0.06em">
-                CENTRAL HALL · NEUTRAL SEATING
+              <text
+                x={60}
+                y={365}
+                fontSize={12.5}
+                fontWeight={800}
+                fill="#574C43"
+                letterSpacing="0.07em"
+              >
+                CENTRAL HALL — NEUTRAL SEATING
               </text>
 
               {/* Draught Zone (T35-T40) */}
               <rect
-                x={366}
-                y={774}
-                width={910}
-                height={200}
+                x={378}
+                y={638}
+                width={982}
+                height={162}
                 rx={16}
-                fill="#eff6ff"
-                stroke="#2563eb"
-                strokeWidth={2.2}
-                strokeDasharray="8 5"
+                fill="#E0F2FE"
+                fillOpacity={0.78}
+                stroke="#0369A1"
+                strokeWidth={1.7}
+                strokeDasharray="6 4"
               />
-              <text x={386} y={799} fontSize={12.5} fontWeight={800} fill="#1d4ed8" letterSpacing="0.06em">
-                DRAUGHT ZONE · GARDEN DOOR EXPOSURE
+              <text
+                x={398}
+                y={662}
+                fontSize={12.5}
+                fontWeight={800}
+                fill="#075985"
+                letterSpacing="0.06em"
+              >
+                DRAUGHT ZONE — AVOID ELDERS
               </text>
 
-              {/* Door / Open Lawn architectural strip */}
-              <g transform="translate(366, 992)">
+              {/* Bottom Center: GRAND ENTRANCE flanked by Draught Zone / Architectural Aisles */}
+              <g transform="translate(40, 810)">
+                {/* Left Draught Flanking Label */}
                 <rect
-                  x={0}
-                  y={0}
-                  width={688}
-                  height={46}
+                  x={290}
+                  y={4}
+                  width={176}
+                  height={36}
                   rx={10}
-                  fill="#dbeafe"
-                  stroke="#3b82f6"
-                  strokeWidth={1.6}
-                  strokeDasharray="6 4"
-                />
-                <path
-                  d="M 160 0 A 24 24 0 0 0 184 24 L 184 0 Z"
-                  fill="rgba(37, 99, 235, 0.16)"
-                  stroke="#2563eb"
-                  strokeWidth={1.3}
-                />
-                <path
-                  d="M 528 0 A 24 24 0 0 1 504 24 L 504 0 Z"
-                  fill="rgba(37, 99, 235, 0.16)"
-                  stroke="#2563eb"
-                  strokeWidth={1.3}
+                  fill="#E0F2FE"
+                  stroke="#0369A1"
+                  strokeWidth={1.2}
+                  strokeDasharray="5 3"
                 />
                 <text
-                  x={344}
-                  y={28}
+                  x={378}
+                  y={26}
                   textAnchor="middle"
-                  fontSize={12.5}
+                  fontSize={11}
                   fontWeight={800}
-                  fill="#1e40af"
-                  letterSpacing="0.08em"
+                  fill="#075985"
+                  letterSpacing="0.04em"
                 >
-                  ≋ DOOR / OPEN LAWN (COLD BREEZE) ≋
+                  DRAUGHT EXPOSURE
+                </text>
+
+                {/* Center GRAND ENTRANCE */}
+                <rect
+                  x={480}
+                  y={0}
+                  width={340}
+                  height={44}
+                  rx={12}
+                  fill="#FAF5EC"
+                  stroke="#C9B499"
+                  strokeWidth={1.6}
+                />
+                <path
+                  d="M 500 0 A 20 20 0 0 0 520 20 L 520 0 Z"
+                  fill="rgba(3, 105, 161, 0.14)"
+                  stroke="#0369A1"
+                  strokeWidth={1.2}
+                />
+                <path
+                  d="M 800 0 A 20 20 0 0 1 780 20 L 780 0 Z"
+                  fill="rgba(3, 105, 161, 0.14)"
+                  stroke="#0369A1"
+                  strokeWidth={1.2}
+                />
+                <text
+                  x={650}
+                  y={27}
+                  textAnchor="middle"
+                  fontSize={14}
+                  fontWeight={700}
+                  fill="#291D14"
+                  letterSpacing="0.14em"
+                >
+                  GRAND ENTRANCE
+                </text>
+
+                {/* Right Draught Flanking Label */}
+                <rect
+                  x={834}
+                  y={4}
+                  width={236}
+                  height={36}
+                  rx={10}
+                  fill="#E0F2FE"
+                  stroke="#0369A1"
+                  strokeWidth={1.2}
+                  strokeDasharray="5 3"
+                />
+                <text
+                  x={952}
+                  y={26}
+                  textAnchor="middle"
+                  fontSize={11}
+                  fontWeight={800}
+                  fill="#075985"
+                  letterSpacing="0.04em"
+                >
+                  GARDEN DOOR — AVOID ELDERS
                 </text>
               </g>
 
-              {/* Added Capacity Overflow Heater Bay when Table 41 is present */}
+              {/* T41 Added Capacity Emerald Dashed Highlight Box */}
               {hasAddedCapacityTable && (
                 <g>
                   <rect
-                    x={1074}
-                    y={992}
-                    width={224}
-                    height={218}
+                    x={1196}
+                    y={808}
+                    width={164}
+                    height={190}
                     rx={16}
-                    fill="#ecfdf5"
-                    stroke="#059669"
-                    strokeWidth={2.2}
+                    fill="#ECFDF5"
+                    stroke="#15803D"
+                    strokeWidth={2}
+                    strokeDasharray="7 4"
                   />
                   <text
-                    x={1090}
-                    y={1017}
-                    fontSize={11.5}
+                    x={1278}
+                    y={829}
+                    textAnchor="middle"
+                    fontSize={11}
                     fontWeight={800}
-                    fill="#047857"
-                    letterSpacing="0.05em"
+                    fill="#166534"
+                    letterSpacing="0.04em"
                   >
                     OVERFLOW HEATER BAY
                   </text>
@@ -654,23 +723,7 @@ export function FloorplanSvg({
               )}
             </g>
 
-            {/* Mandap Stage Header Pill */}
-            <g transform="translate(660, 12)">
-              <rect x={-168} y={0} width={336} height={34} rx={17} fill="#7c2d12" />
-              <text
-                x={0}
-                y={22}
-                textAnchor="middle"
-                fontSize={13}
-                fontWeight={800}
-                fill="#fef3c7"
-                letterSpacing="0.1em"
-              >
-                MANDAP &amp; SWEETHEART STAGE
-              </text>
-            </g>
-
-            {/* Tables + Seat Dots + Dedicated Status Badge Strip */}
+            {/* Flat 2D Round Tables + Seat Dots + Status Chips */}
             <g className="tables-layer">
               {tables.map((table) => {
                 const pos = displayById.get(table.table_id) ?? getTableDisplayCoords(table);
@@ -689,13 +742,12 @@ export function FloorplanSvg({
                 const tableDimmed =
                   hasDiffMode && !isMoveEndpoint && !hasNewAtTable && !isSelected && !isHovered;
 
-                // Build centered top badge strip (Wheelchair, Elder ★, Locked Pin)
                 const badges: Array<{ key: string; width: number }> = [];
-                if (table.wheelchair_slots > 0) badges.push({ key: 'wc', width: 38 });
-                if (stats && stats.elderCount > 0) badges.push({ key: 'elder', width: 24 });
-                if (stats && stats.lockedCount > 0) badges.push({ key: 'locked', width: 24 });
+                if (table.wheelchair_slots > 0) badges.push({ key: 'wc', width: 36 });
+                if (stats && stats.elderCount > 0) badges.push({ key: 'elder', width: 22 });
+                if (stats && stats.lockedCount > 0) badges.push({ key: 'locked', width: 22 });
 
-                const badgeGap = 5;
+                const badgeGap = 4;
                 const totalBadgeWidth =
                   badges.reduce((acc, b) => acc + b.width, 0) +
                   Math.max(0, badges.length - 1) * badgeGap;
@@ -729,56 +781,74 @@ export function FloorplanSvg({
                     }}
                     style={{
                       cursor: 'pointer',
-                      opacity: tableDimmed ? 0.56 : 1,
+                      opacity: tableDimmed ? 0.45 : 1,
                       transition: 'opacity 180ms ease',
                     }}
                   >
-                    {/* Generous touch target halo */}
+                    {/* Touch hit halo */}
                     <circle r={54} fill="transparent" />
 
-                    {/* Selection / Conflict / Added Capacity Halo */}
-                    {(isSelected || isAddedCapacity || isConflict) && (
+                    {/* Golden Focus Ring when Selected */}
+                    {isSelected && (
+                      <>
+                        <circle
+                          r={52}
+                          fill="none"
+                          stroke="rgba(245, 158, 11, 0.25)"
+                          strokeWidth={7}
+                        />
+                        <circle
+                          r={49}
+                          fill="none"
+                          stroke="#B45309"
+                          strokeWidth={2.6}
+                        />
+                      </>
+                    )}
+
+                    {/* Conflict or Added Capacity Halo */}
+                    {!isSelected && (isConflict || isAddedCapacity) && (
                       <circle
-                        r={50}
+                        r={49}
                         fill="none"
-                        stroke={
-                          isConflict
-                            ? '#dc2626'
-                            : isSelected
-                              ? '#0f172a'
-                              : '#059669'
-                        }
-                        strokeWidth={isSelected || isConflict ? 3 : 2.2}
-                        strokeDasharray={isAddedCapacity && !isSelected && !isConflict ? '6 4' : undefined}
+                        stroke={isConflict ? '#B91C1C' : '#15803D'}
+                        strokeWidth={isConflict ? 2.6 : 2}
+                        strokeDasharray={isAddedCapacity && !isConflict ? '5 4' : undefined}
                       />
                     )}
 
-                    {/* Zone-styled outer ring */}
+                    {/* Flat 2D Table Outer Ring */}
                     <circle
                       r={44}
                       fill={
                         isConflict
-                          ? '#fef2f2'
+                          ? '#FEF2F2'
                           : isAddedCapacity
-                            ? '#d1fae5'
+                            ? '#ECFDF5'
                             : isSelected
-                              ? '#fef9c3'
+                              ? '#FFFBEB'
                               : isHovered
-                                ? '#fefce8'
-                                : '#ffffff'
+                                ? '#FFFDF9'
+                                : '#FFFFFF'
                       }
                       stroke={
                         isConflict
-                          ? '#dc2626'
+                          ? '#B91C1C'
                           : isMoveEndpoint
-                            ? '#d97706'
-                            : zoneStyle.stroke
+                            ? '#F59E0B'
+                            : isAddedCapacity
+                              ? '#15803D'
+                              : zoneStyle.stroke
                       }
-                      strokeWidth={isMoveEndpoint || isConflict ? 2.8 : 2}
-                      strokeDasharray={!isConflict && !isMoveEndpoint ? zoneStyle.dash : undefined}
+                      strokeWidth={isMoveEndpoint || isConflict ? 2.4 : 1.7}
+                      strokeDasharray={
+                        !isConflict && !isMoveEndpoint && !isAddedCapacity
+                          ? zoneStyle.dash
+                          : undefined
+                      }
                     />
 
-                    {/* Enlarged Seat Dots around perimeter */}
+                    {/* Color-Coded Seat Dots */}
                     {Array.from({ length: table.capacity }).map((_, slotIdx) => {
                       const angle = (slotIdx / table.capacity) * Math.PI * 2 - Math.PI / 2;
                       const seatRadius = 35;
@@ -792,10 +862,10 @@ export function FloorplanSvg({
                             key={`${table.table_id}-empty-${slotIdx}`}
                             cx={sx}
                             cy={sy}
-                            r={4.6}
-                            fill="#f1f5f9"
-                            stroke="#cbd5e1"
-                            strokeWidth={1.1}
+                            r={4.5}
+                            fill="#F5F1EB"
+                            stroke="#D6C7B2"
+                            strokeWidth={1}
                           />
                         );
                       }
@@ -804,38 +874,35 @@ export function FloorplanSvg({
                       const isNewRsvp =
                         guest.cohort === 'chaos_rsvp' || guest.cohort === 'manual';
                       const isLocked = guest.locked_table_id === table.table_id;
-                      const guestDimmed =
-                        hasDiffMode && !isMovedGuest && !isNewRsvp;
+                      const guestDimmed = hasDiffMode && !isMovedGuest && !isNewRsvp;
 
                       return (
                         <g
                           key={guest.guest_id}
                           transform={`translate(${sx.toFixed(1)}, ${sy.toFixed(1)})`}
-                          style={{ opacity: guestDimmed ? 0.3 : 1 }}
+                          style={{ opacity: guestDimmed ? 0.48 : 1 }}
                         >
                           {(isMovedGuest || isNewRsvp) && (
                             <circle
-                              r={8.6}
+                              r={8.2}
                               fill="none"
-                              stroke={isMovedGuest ? '#f59e0b' : '#10b981'}
-                              strokeWidth={2}
+                              stroke={isMovedGuest ? '#F59E0B' : '#15803D'}
+                              strokeWidth={1.8}
                             />
                           )}
                           <circle
-                            r={5.8}
+                            r={5.5}
                             fill={SIDE_COLOR[guest.side]}
                             stroke={
                               guest.wheelchair
-                                ? '#0284c7'
+                                ? '#0369A1'
                                 : isLocked
-                                  ? '#312e81'
-                                  : '#ffffff'
+                                  ? '#334155'
+                                  : '#FFFFFF'
                             }
-                            strokeWidth={guest.wheelchair || isLocked ? 1.8 : 1.2}
+                            strokeWidth={guest.wheelchair || isLocked ? 1.6 : 1.1}
                           />
-                          {guest.is_elder && (
-                            <circle cx={0} cy={0} r={2} fill="#fef08a" />
-                          )}
+                          {guest.is_elder && <circle cx={0} cy={0} r={1.8} fill="#FEF3C7" />}
                           <title>
                             {`${guest.name} (${guest.guest_id}) · ${guest.side}${
                               guest.wheelchair ? ' · Wheelchair' : ''
@@ -847,45 +914,46 @@ export function FloorplanSvg({
                       );
                     })}
 
-                    {/* Inner Table Disc */}
+                    {/* Inner Crisp White Disc */}
                     <circle
-                      r={24}
+                      r={24.5}
                       fill={
                         isConflict
-                          ? '#fee2e2'
+                          ? '#FEF2F2'
                           : isAddedCapacity
-                            ? '#ecfdf5'
-                            : '#ffffff'
+                            ? '#ECFDF5'
+                            : '#FFFFFF'
                       }
-                      stroke="#e2e8f0"
-                      strokeWidth={1.2}
+                      stroke="#E5DDD3"
+                      strokeWidth={1.1}
                     />
 
                     {/* Table ID */}
                     <text
-                      y={-2.5}
+                      y={-2}
                       textAnchor="middle"
-                      fontSize={13.5}
+                      fontSize={14.5}
                       fontWeight={800}
-                      fill="#0f172a"
+                      fill="#110E0C"
                     >
                       {table.table_id}
                     </text>
 
-                    {/* Occupancy */}
+                    {/* Occupied / Capacity */}
                     <text
-                      y={13}
+                      y={13.5}
                       textAnchor="middle"
-                      fontSize={11}
+                      fontSize={11.5}
                       fontWeight={700}
-                      fill={seatedCount > table.capacity ? '#dc2626' : '#475569'}
+                      fill={seatedCount > table.capacity ? '#B91C1C' : '#4B423B'}
+                      style={{ fontVariantNumeric: 'tabular-nums' }}
                     >
                       {seatedCount}/{table.capacity}
                     </text>
 
-                    {/* Dedicated High-Contrast Top Badge Strip (never overlaps seat dots or Table ID) */}
+                    {/* Compact Top Status Badge Strip */}
                     {badges.length > 0 && (
-                      <g transform="translate(0, -60)" aria-label="Table status badges">
+                      <g transform="translate(0, -59)" aria-label="Table indicators">
                         {badges.map((badge) => {
                           const cx = badgeCursorX + badge.width / 2;
                           badgeCursorX += badge.width + badgeGap;
@@ -894,25 +962,25 @@ export function FloorplanSvg({
                             const overloaded =
                               (stats?.wheelchairUsed ?? 0) > table.wheelchair_slots;
                             return (
-                              <g key="wc" transform={`translate(${cx}, 0)`} aria-label="Wheelchair slots">
+                              <g key="wc" transform={`translate(${cx}, 0)`}>
                                 <rect
-                                  x={-19}
-                                  y={-11}
-                                  width={38}
-                                  height={22}
-                                  rx={11}
-                                  fill={overloaded ? '#dc2626' : '#0284c7'}
-                                  stroke="#ffffff"
-                                  strokeWidth={1.6}
+                                  x={-18}
+                                  y={-10}
+                                  width={36}
+                                  height={20}
+                                  rx={10}
+                                  fill={overloaded ? '#B91C1C' : '#0369A1'}
+                                  stroke="#FFFFFF"
+                                  strokeWidth={1.5}
                                 />
-                                <SvgWheelchairIcon x={-6.5} y={0} />
+                                <SvgWheelchairIcon x={-6} y={0} />
                                 <text
-                                  x={8.5}
-                                  y={4}
+                                  x={8}
+                                  y={3.8}
                                   textAnchor="middle"
-                                  fontSize={11}
-                                  fontWeight={800}
-                                  fill="#ffffff"
+                                  fontSize={10.5}
+                                  fontWeight={700}
+                                  fill="#FFFFFF"
                                 >
                                   {table.wheelchair_slots}
                                 </text>
@@ -922,16 +990,16 @@ export function FloorplanSvg({
 
                           if (badge.key === 'elder') {
                             return (
-                              <g key="elder" transform={`translate(${cx}, 0)`} aria-label="Elder guest seated">
+                              <g key="elder" transform={`translate(${cx}, 0)`}>
                                 <rect
-                                  x={-12}
-                                  y={-11}
-                                  width={24}
-                                  height={22}
-                                  rx={11}
-                                  fill="#d97706"
-                                  stroke="#ffffff"
-                                  strokeWidth={1.6}
+                                  x={-11}
+                                  y={-10}
+                                  width={22}
+                                  height={20}
+                                  rx={10}
+                                  fill="#B45309"
+                                  stroke="#FFFFFF"
+                                  strokeWidth={1.5}
                                 />
                                 <SvgElderStarIcon x={0} y={0} />
                               </g>
@@ -939,16 +1007,16 @@ export function FloorplanSvg({
                           }
 
                           return (
-                            <g key="locked" transform={`translate(${cx}, 0)`} aria-label="Locked seat">
+                            <g key="locked" transform={`translate(${cx}, 0)`}>
                               <rect
-                                x={-12}
-                                y={-11}
-                                width={24}
-                                height={22}
-                                rx={11}
-                                fill="#4338ca"
-                                stroke="#ffffff"
-                                strokeWidth={1.6}
+                                x={-11}
+                                y={-10}
+                                width={22}
+                                height={20}
+                                rx={10}
+                                fill="#475569"
+                                stroke="#FFFFFF"
+                                strokeWidth={1.5}
                               />
                               <SvgLockPinIcon x={0} y={0} />
                             </g>
@@ -957,25 +1025,25 @@ export function FloorplanSvg({
                       </g>
                     )}
 
-                    {/* Added Capacity Tag for Table 41 (cleanly below halo) */}
+                    {/* Added Capacity Pill for Table 41 */}
                     {isAddedCapacity && (
-                      <g transform="translate(0, 64)">
+                      <g transform="translate(0, 62)">
                         <rect
                           x={-56}
                           y={-11}
                           width={112}
                           height={22}
                           rx={11}
-                          fill="#059669"
-                          stroke="#ffffff"
-                          strokeWidth={1.5}
+                          fill="#ECFDF5"
+                          stroke="#86EFAC"
+                          strokeWidth={1.4}
                         />
                         <text
-                          y={4}
+                          y={3.8}
                           textAnchor="middle"
                           fontSize={10.5}
-                          fontWeight={800}
-                          fill="#ffffff"
+                          fontWeight={700}
+                          fill="#15803D"
                         >
                           Added Capacity
                         </text>
@@ -986,7 +1054,7 @@ export function FloorplanSvg({
               })}
             </g>
 
-            {/* Keep-Apart Dotted Red Curves */}
+            {/* Keep-Apart Dotted Crimson Curves */}
             {keepApartArcs.length > 0 && (
               <g className="keep-apart-layer" pointerEvents="none">
                 {keepApartArcs.map((arc) => (
@@ -994,27 +1062,27 @@ export function FloorplanSvg({
                     <path
                       d={arc.pathD}
                       fill="none"
-                      stroke="#dc2626"
-                      strokeWidth={2.5}
+                      stroke="#B91C1C"
+                      strokeWidth={2.2}
                       strokeDasharray="5 4"
                     />
                     <g transform={`translate(${arc.midX.toFixed(1)}, ${arc.midY.toFixed(1)})`}>
                       <rect
-                        x={-54}
-                        y={-12}
-                        width={108}
-                        height={24}
-                        rx={12}
-                        fill="#fef2f2"
-                        stroke="#dc2626"
+                        x={-58}
+                        y={-13}
+                        width={116}
+                        height={26}
+                        rx={13}
+                        fill="#FEF2F2"
+                        stroke="#B91C1C"
                         strokeWidth={1.4}
                       />
                       <text
-                        y={4}
+                        y={4.2}
                         textAnchor="middle"
-                        fontSize={10.5}
+                        fontSize={11.5}
                         fontWeight={800}
-                        fill="#b91c1c"
+                        fill="#B91C1C"
                       >
                         {arc.label}
                       </text>
@@ -1024,7 +1092,7 @@ export function FloorplanSvg({
               </g>
             )}
 
-            {/* Animated Curved Diff Arrows strictly for moved[] */}
+            {/* Smooth Curved Amber DiffArrows + Relocated (N Guest) Pill */}
             <DiffArrows
               moved={moved}
               tables={tables}
@@ -1038,7 +1106,7 @@ export function FloorplanSvg({
             />
           </svg>
 
-          {/* Non-overlapping Hover/Tap Pill Label for DiffArrows */}
+          {/* Diff Arrow Hover / Tap Detail Tooltip */}
           {activeArrow && (
             <div
               className={`diff-arrow-tooltip ${activeArrow.pinned ? 'is-pinned' : ''}`}
@@ -1065,16 +1133,86 @@ export function FloorplanSvg({
                     }}
                     aria-label="Close move details"
                   >
-                    ✕
+                    ×
                   </button>
                 )}
               </div>
               <p className="diff-arrow-tooltip__reason">
-                <strong>{formatMovedReason(activeArrow.moved.reason)}</strong> ·{' '}
-                <code>{activeArrow.moved.reason}</code>
+                <strong>{formatMovedReason(activeArrow.moved.reason)}</strong>
+                {activeArrow.guestsOnRoute.length > 1
+                  ? ` (+${activeArrow.guestsOnRoute.length - 1} more on this route)`
+                  : ''}
               </p>
             </div>
           )}
+        </div>
+
+        {/* Bottom Floating Legend */}
+        <div className="floorplan-floating-legend" aria-label="Floorplan Legend">
+          <span className="legend-item">
+            <span className="legend-swatch legend-swatch--warm" /> Warm
+          </span>
+          <span className="legend-item">
+            <span className="legend-swatch legend-swatch--draught" /> Draught
+          </span>
+          <span className="legend-divider" />
+          <span className="legend-item">
+            <span className="legend-dot legend-dot--bride" /> Bride
+          </span>
+          <span className="legend-item">
+            <span className="legend-dot legend-dot--groom" /> Groom
+          </span>
+          <span className="legend-item">
+            <span className="legend-dot legend-dot--mutual" /> Mutual
+          </span>
+          <span className="legend-divider" />
+          <button
+            type="button"
+            className={`legend-toggle-btn ${showAllKeepApart ? 'is-active' : ''}`}
+            onClick={() => setShowAllKeepApart((prev) => !prev)}
+            title="Toggle keep-apart constraint arcs"
+          >
+            <span className="legend-keepapart-line" />
+            <span>Keep-Apart</span>
+          </button>
+          {relocatedCount > 0 && (
+            <span className="legend-relocated-badge">
+              Relocated ({relocatedCount} {relocatedCount === 1 ? 'Guest' : 'Guests'})
+            </span>
+          )}
+        </div>
+
+        {/* Bottom Floating - 100% + Zoom / Fit Bar */}
+        <div className="floorplan-zoom-bar" aria-label="Floorplan Zoom and Fit Controls">
+          <button
+            type="button"
+            className="zoom-btn"
+            onClick={() => updateZoom(zoom - 0.25)}
+            disabled={zoom <= MIN_ZOOM}
+            aria-label="Zoom out"
+            title="Zoom out"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="zoom-btn zoom-btn--fit"
+            onClick={resetZoom}
+            aria-label="Fit floorplan to view (100%)"
+            title="Reset zoom to fit (100%)"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            className="zoom-btn"
+            onClick={() => updateZoom(zoom + 0.25)}
+            disabled={zoom >= MAX_ZOOM}
+            aria-label="Zoom in"
+            title="Zoom in"
+          >
+            +
+          </button>
         </div>
       </div>
     </div>
