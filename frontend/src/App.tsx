@@ -51,6 +51,8 @@ export default function App() {
   const [state, setState] = useState<StateResponse>(EMPTY_STATE);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [hoveredTableId, setHoveredTableId] = useState<string | null>(null);
+  const [highlightedGuestId, setHighlightedGuestId] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isSolving, setIsSolving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -61,6 +63,18 @@ export default function App() {
   });
 
   const abortRef = useRef<AbortController | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showStatusToast = useCallback((message: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setStatusToast(message);
+    toastTimerRef.current = window.setTimeout(() => {
+      setStatusToast(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
 
   const executeWorkflow = useCallback(
     async (
@@ -109,11 +123,13 @@ export default function App() {
 
         if (options?.selectTableId !== undefined) {
           setSelectedTableId(options.selectTableId);
+          setHighlightedGuestId(null);
           if (options.selectTableId !== null) {
             setIsDrawerOpen(false);
           }
         } else if (plan?.conflicts?.[0]?.table_ids?.[0]) {
           setSelectedTableId(plan.conflicts[0].table_ids[0]);
+          setHighlightedGuestId(null);
           setIsDrawerOpen(false);
         }
       } catch (err) {
@@ -156,6 +172,9 @@ export default function App() {
     return () => {
       controller.abort();
       abortRef.current?.abort();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
     };
   }, []);
 
@@ -179,6 +198,7 @@ export default function App() {
 
   const handleResetDemo = () => {
     setHoveredTableId(null);
+    setHighlightedGuestId(null);
     setIsDrawerOpen(false);
     setRuleToggles(DEFAULT_RULE_TOGGLES);
     void executeWorkflow((opts) => resetDemo(opts), { selectTableId: null });
@@ -199,16 +219,27 @@ export default function App() {
 
   const handleSelectTable = useCallback((tableId: string | null) => {
     setSelectedTableId(tableId);
+    setHighlightedGuestId(null);
     if (tableId !== null) {
       setIsDrawerOpen(false);
     }
   }, []);
+
+  const handleSelectSearchResult = useCallback(
+    (guestId: string, tableId: string) => {
+      setIsDrawerOpen(false);
+      handleSelectTable(tableId);
+      setHighlightedGuestId(guestId);
+    },
+    [handleSelectTable]
+  );
 
   const handleToggleDrawer = useCallback(() => {
     setIsDrawerOpen((prev) => {
       const next = !prev;
       if (next) {
         setSelectedTableId(null);
+        setHighlightedGuestId(null);
       }
       return next;
     });
@@ -253,6 +284,55 @@ export default function App() {
     });
   };
 
+  const handleFreeSeat = useCallback(
+    (guestId: string, tableId: string) => {
+      setHighlightedGuestId((prev) => (prev === guestId ? null : prev));
+      setState((prev) => {
+        const nextGuests = prev.guests.map((g) =>
+          g.guest_id === guestId
+            ? { ...g, rsvp_status: 'cancelled' as const, locked_table_id: null }
+            : g
+        );
+
+        if (!prev.active_plan) {
+          return { ...prev, guests: nextGuests };
+        }
+
+        const nextAssignments = { ...prev.active_plan.assignments };
+        delete nextAssignments[guestId];
+
+        const audit = auditPlanSnapshot(
+          prev.tables,
+          nextGuests,
+          nextAssignments,
+          ruleToggles,
+          prev.meta.relaxed_rules
+        );
+
+        return {
+          ...prev,
+          guests: nextGuests,
+          active_plan: {
+            ...prev.active_plan,
+            status:
+              prev.active_plan.status === 'INFEASIBLE' && audit.hard_violations === 0
+                ? 'FEASIBLE'
+                : prev.active_plan.status,
+            assignments: nextAssignments,
+            hard_violations: audit.hard_violations,
+            family_splits: audit.family_splits,
+            warm_seat_pct: audit.warm_seat_pct,
+            conflicts: audit.conflicts,
+            suggested_relaxation: audit.suggested_relaxation,
+          },
+        };
+      });
+
+      showStatusToast(`Seat freed at ${tableId} — 0 other guests moved`);
+    },
+    [ruleToggles, showStatusToast]
+  );
+
   const plan = state.active_plan;
   const planStatus = plan?.status ?? 'UNKNOWN';
   const assignments = plan?.assignments ?? {};
@@ -295,11 +375,14 @@ export default function App() {
         isDrawerOpen={isDrawerOpen}
         execution={execution}
         errorMessage={errorMessage}
+        guests={state.guests}
+        assignments={assignments}
         onSolveInitial={handleSolveInitial}
         onRsvpChaos={handleRsvpChaos}
         onForceImpossible={handleForceImpossible}
         onToggleDrawer={handleToggleDrawer}
         onResetDemo={handleResetDemo}
+        onSelectGuest={handleSelectSearchResult}
       />
 
       <main className="main-stage">
@@ -359,6 +442,12 @@ export default function App() {
               )}
             </div>
           )}
+          {statusToast && (
+            <div className="status-toast" role="status" aria-live="polite">
+              <span className="status-toast__dot" aria-hidden="true" />
+              <span>{statusToast}</span>
+            </div>
+          )}
         </div>
 
         <TablePopover
@@ -366,11 +455,13 @@ export default function App() {
           guests={activePopoverGuests}
           moved={moved}
           relaxedRules={state.meta.relaxed_rules}
+          highlightedGuestId={highlightedGuestId}
           isPinned={Boolean(
             selectedTableId && activePopoverTable?.table_id === selectedTableId
           )}
-          onClose={() => setSelectedTableId(null)}
+          onClose={() => handleSelectTable(null)}
           onToggleLock={handleToggleLock}
+          onFreeSeat={handleFreeSeat}
         />
 
         <RuleDrawer
