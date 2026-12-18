@@ -770,6 +770,16 @@ body,
   min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+.floorplan-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .floorplan-svg-stage {
@@ -813,22 +823,17 @@ body,
   display: block;
 }
 
-/* Bottom Floating Legend */
+/* Slim Static Legend Pill */
 .floorplan-floating-legend {
-  position: absolute;
-  bottom: 12px;
-  left: 12px;
-  z-index: 15;
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
   padding: 6px 12px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(8px);
+  background: var(--bg-card);
   border: 1px solid var(--border-stone);
   border-radius: 999px;
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--shadow-card);
   font-size: 11.5px;
   font-weight: 500;
   color: var(--text-secondary);
@@ -919,21 +924,17 @@ body,
   color: var(--amber-fg);
 }
 
-/* Bottom Floating - 100% + Zoom / Fit Bar */
+/* Slim Static - 100% + Zoom / Fit Bar */
 .floorplan-zoom-bar {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  z-index: 15;
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(8px);
+  background: var(--bg-card);
   border: 1px solid var(--border-stone);
   border-radius: 10px;
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--shadow-card);
+  margin-left: auto;
 }
 
 .zoom-btn {
@@ -1599,7 +1600,7 @@ body,
 /* Bottom Pinned "Why This is Better" Card */
 .why-better-card {
   margin: 0;
-  padding: 12px 14px 14px;
+  padding: 9px 14px 10px;
   border-top: 1px solid var(--border-stone);
   background: var(--bg-cream);
   flex-shrink: 0;
@@ -1610,12 +1611,12 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .why-better-card__title {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -1634,7 +1635,7 @@ body,
 .comparison-bars {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 
 .comparison-bar-row {
@@ -1691,7 +1692,7 @@ body,
 }
 
 .why-better-card__footnote {
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -1998,15 +1999,7 @@ body,
   }
 
   .floorplan-floating-legend {
-    position: static;
-    margin-top: 8px;
     border-radius: 10px;
-    box-shadow: var(--shadow-card);
-  }
-
-  .floorplan-zoom-bar {
-    top: 10px;
-    bottom: auto;
   }
 
   .inspector-panel {
@@ -2024,5 +2017,17 @@ body,
 
   .pipeline-trace {
     margin-left: 0;
+  }
+}
+
+@media (max-height: 780px) and (min-width: 960px) {
+  .inspector-panel {
+    overflow-y: auto;
+  }
+
+  .inspector-body {
+    flex: 1 0 auto;
+    min-height: 240px;
+    overflow-y: visible;
   }
 }

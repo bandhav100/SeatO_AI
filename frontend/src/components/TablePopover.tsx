@@ -238,6 +238,13 @@ export function TablePopover({
               aria-label="Search or filter guests"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setSearchQuery('');
+                  searchInputRef.current?.blur();
+                }
+              }}
             />
             {searchQuery ? (
               <button
@@ -304,7 +311,9 @@ export function TablePopover({
           <div className="inspector-empty-header">
             <h2 className="inspector-empty-header__title">Table Inspector</h2>
             <p className="inspector-empty-header__subtitle">
-              Click any round table on the hall plan to inspect guests, constraints, and moves.
+              {Object.keys(assignments).length === 0
+                ? 'Run Step 1 (Initial Seating) to assign guests, then click any table to inspect.'
+                : 'Click any round table on the hall plan to inspect guests, constraints, and moves.'}
             </p>
             {notableTables.length > 0 && (
               <div className="quick-table-chips" aria-label="Quick table selection">

@@ -1146,8 +1146,10 @@ export function FloorplanSvg({
             </div>
           )}
         </div>
+      </div>
 
-        {/* Bottom Floating Legend */}
+      {/* Slim Static Footer Bar: Legend + Zoom / Fit Controls (never overlaps SVG tables) */}
+      <div className="floorplan-footer-bar">
         <div className="floorplan-floating-legend" aria-label="Floorplan Legend">
           <span className="legend-item">
             <span className="legend-swatch legend-swatch--warm" /> Warm
@@ -1182,7 +1184,6 @@ export function FloorplanSvg({
           )}
         </div>
 
-        {/* Bottom Floating - 100% + Zoom / Fit Bar */}
         <div className="floorplan-zoom-bar" aria-label="Floorplan Zoom and Fit Controls">
           <button
             type="button"

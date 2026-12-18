@@ -140,7 +140,7 @@ export function KpiBar({
       <div className="brand-lockup">
         <WeddingMotifIcon />
         <div className="brand-lockup__text">
-          <h1 className="brand-lockup__title">SHAADI SEATING SOLVER</h1>
+          <h1 className="brand-lockup__title">SeatO AI — Shaadi Seating Solver</h1>
           <p className="brand-lockup__subtitle">
             AI Wedding Seating Optimizer · AWS Winter Hacks
           </p>
