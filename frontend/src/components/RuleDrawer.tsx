@@ -12,6 +12,7 @@ import type {
 interface RuleDrawerProps {
   isOpen: boolean;
   useMock: boolean;
+  demoMode: boolean;
   tables: Table[];
   guests: Guest[];
   assignments: Record<string, string>;
@@ -27,6 +28,7 @@ interface RuleDrawerProps {
 export function RuleDrawer({
   isOpen,
   useMock,
+  demoMode,
   tables,
   guests,
   assignments,
@@ -108,7 +110,9 @@ export function RuleDrawer({
           <p className="rule-drawer__subtitle">
             {useMock
               ? 'Assigns G901+ guest ID and runs stability-aware solve'
-              : 'Assigns G901+ guest ID and triggers live Step Functions re-solve'}
+              : demoMode
+                ? 'Assigns G901+ guest ID and triggers live Step Functions re-solve'
+                : 'Add a late-arriving guest and re-optimize'}
           </p>
         </div>
         <button

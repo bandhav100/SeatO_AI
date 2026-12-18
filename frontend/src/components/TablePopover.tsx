@@ -21,6 +21,7 @@ interface TablePopoverProps {
   movedCount: number;
   solveMs: number;
   isDrawerOpen: boolean;
+  demoMode: boolean;
   onClose: () => void;
   onSelectGuest: (guestId: string, tableId: string) => void;
   onSelectTable: (tableId: string) => void;
@@ -101,6 +102,7 @@ export function TablePopover({
   movedCount,
   solveMs,
   isDrawerOpen,
+  demoMode,
   onClose,
   onSelectGuest,
   onSelectTable,
@@ -497,7 +499,7 @@ export function TablePopover({
         </div>
 
         {/* Bottom Pinned "Why This is Better" Comparison Card */}
-        {naiveComparison && (
+        {demoMode && naiveComparison && (
           <section className="why-better-card" aria-label="Why This is Better comparison">
             <div className="why-better-card__header">
               <h3 className="why-better-card__title">Why This is Better</h3>

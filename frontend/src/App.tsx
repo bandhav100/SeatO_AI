@@ -58,6 +58,14 @@ export default function App() {
   const [diagnoseRan, setDiagnoseRan] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [ruleToggles, setRuleToggles] = useState<ManualRuleToggles>(DEFAULT_RULE_TOGGLES);
+  const [demoMode, setDemoMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('seato_demo_mode');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
   const [execution, setExecution] = useState<StepExecutionState>({
     status: 'IDLE',
     current_state: 'Ready',
@@ -65,6 +73,18 @@ export default function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('seato_demo_mode', String(demoMode));
+    } catch {
+      // Ignore storage write errors in restricted browsing contexts
+    }
+  }, [demoMode]);
+
+  const handleToggleDemoMode = useCallback(() => {
+    setDemoMode((prev) => !prev);
+  }, []);
 
   const showStatusToast = useCallback((message: string) => {
     if (toastTimerRef.current !== null) {
@@ -447,6 +467,8 @@ export default function App() {
         apiUrl={apiConfig.apiUrl}
         isSolving={isSolving}
         execution={execution}
+        demoMode={demoMode}
+        onToggleDemoMode={handleToggleDemoMode}
         onResetDemo={handleResetDemo}
       />
 
@@ -460,6 +482,7 @@ export default function App() {
         diagnoseRan={diagnoseRan}
         relaxedRules={state.meta.relaxed_rules}
         errorMessage={errorMessage}
+        demoMode={demoMode}
         onSolveInitial={handleSolveInitial}
         onRsvpChaos={handleRsvpChaos}
         onForceImpossible={handleForceImpossible}
@@ -550,6 +573,7 @@ export default function App() {
           movedCount={plan?.moved_count ?? moved.length}
           solveMs={plan?.solve_ms ?? 0}
           isDrawerOpen={isDrawerOpen}
+          demoMode={demoMode}
           onClose={() => handleSelectTable(null)}
           onSelectGuest={handleSelectSearchResult}
           onSelectTable={(tid) => handleSelectTable(tid)}
@@ -561,6 +585,7 @@ export default function App() {
         <RuleDrawer
           isOpen={isDrawerOpen}
           useMock={apiConfig.useMock}
+          demoMode={demoMode}
           tables={state.tables}
           guests={state.guests}
           assignments={assignments}
