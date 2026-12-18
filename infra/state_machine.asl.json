@@ -6,7 +6,7 @@
       "Type": "Task",
       "Resource": "arn:aws:states:::dynamodb:updateItem",
       "Parameters": {
-        "TableName": "${JobsTableName}",
+        "TableName": "seato-jobs",
         "Key": {
           "jobId": { "S.$": "$.jobId" }
         },
@@ -23,22 +23,30 @@
     },
     "ValidateConstraints": {
       "Type": "Task",
-      "Resource": "${ValidateConstraintsArn}",
-      "ResultPath": "$.validation",
+      "Resource": "arn:aws:lambda:ap-south-1:798253236886:function:seato-validate-constraints",
+      "ResultPath": "$",
       "Next": "SolveSeating"
     },
     "SolveSeating": {
       "Type": "Task",
-      "Resource": "${SolveSeatingArn}",
-      "ResultPath": "$.solve",
+      "Resource": "arn:aws:lambda:ap-south-1:798253236886:function:seato-solve-seating",
+      "ResultPath": "$",
       "Next": "CheckFeasibility"
     },
     "CheckFeasibility": {
       "Type": "Choice",
       "Choices": [
         {
-          "Variable": "$.solve.status",
-          "StringEquals": "INFEASIBLE",
+          "Or": [
+            {
+              "Variable": "$.status",
+              "StringEquals": "INFEASIBLE"
+            },
+            {
+              "Variable": "$.status",
+              "StringEquals": "UNKNOWN"
+            }
+          ],
           "Next": "DiagnoseAndRelax"
         }
       ],
@@ -46,13 +54,13 @@
     },
     "DiagnoseAndRelax": {
       "Type": "Task",
-      "Resource": "${DiagnoseAndRelaxArn}",
-      "ResultPath": "$.diagnose",
-      "Next": "ComputeDiffAndSave"
+      "Resource": "arn:aws:lambda:ap-south-1:798253236886:function:seato-diagnose-relax",
+      "ResultPath": "$",
+      "Next": "MarkJobCompleted"
     },
     "ComputeDiffAndSave": {
       "Type": "Task",
-      "Resource": "${ComputeDiffAndSaveArn}",
+      "Resource": "arn:aws:lambda:ap-south-1:798253236886:function:seato-compute-diff",
       "ResultPath": "$.diff",
       "Next": "MarkJobCompleted"
     },
@@ -60,9 +68,9 @@
       "Type": "Task",
       "Resource": "arn:aws:states:::dynamodb:updateItem",
       "Parameters": {
-        "TableName": "${JobsTableName}",
+        "TableName": "seato-jobs",
         "Key": {
-          "jobId": { "S.$": "$.jobId" }
+          "jobId": { "S.$": "$$.Execution.Input.jobId" }
         },
         "UpdateExpression": "SET #s = :status",
         "ExpressionAttributeNames": {

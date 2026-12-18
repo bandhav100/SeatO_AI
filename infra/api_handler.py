@@ -111,7 +111,33 @@ def lambda_handler(event, context):
         meta = _get_or_init_meta(event_id)
         if _is_execution_running(meta.get("active_execution_arn")):
             return response(409, {"error": "An execution is already RUNNING", "execution_arn": meta["active_execution_arn"]})
-        _apply_delta(build_chaos_rsvp_delta(event_id))
+
+        manual_guests = body.get("guests") or []
+        if manual_guests:
+            with guests_tbl.batch_writer() as batch:
+                for g in manual_guests:
+                    guest_item = {
+                        **g,
+                        "event_id": event_id,
+                        "guest_id": g.get("guest_id") or f"G-RSVP-{uuid.uuid4().hex[:6].upper()}",
+                        "cohort": g.get("cohort", "rsvp"),
+                    }
+                    batch.put_item(Item=_to_ddb(guest_item))
+
+            all_guests = _query_all(guests_tbl, event_id)
+            all_tables = _query_all(venues_tbl, event_id)
+            if len(all_guests) > 400 and not any(t.get("table_id") == "T41" for t in all_tables):
+                venues_tbl.put_item(Item=_to_ddb({
+                    "event_id": event_id,
+                    "table_id": "T41",
+                    "name": "Table 41",
+                    "capacity": 10,
+                    "zone": "neutral",
+                    "is_base": False,
+                }))
+        else:
+            _apply_delta(build_chaos_rsvp_delta(event_id))
+
         return _start_sfn(event_id, "rsvp", meta)
 
     if route_key == "POST /force-impossible" or (method == "POST" and path.endswith("/force-impossible")):
