@@ -11,4 +11,5 @@ frontend/dist/
 .aws-sam/
 .env
 *.egg-info/
+*.tsbuildinfo
 
