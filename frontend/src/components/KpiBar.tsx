@@ -27,31 +27,49 @@ export function formatSolveTime(solveMs: number): string {
 
 function WeddingMotifIcon() {
   return (
-    <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="royalBadgeBg" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFF7E6" />
+          <stop offset="100%" stopColor="#F8DFB4" />
+        </linearGradient>
+        <linearGradient id="royalGoldRing" x1="6" y1="6" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#D9822B" />
+          <stop offset="100%" stopColor="#B46216" />
+        </linearGradient>
+      </defs>
       <rect
         x="1"
         y="1"
-        width="30"
-        height="30"
-        rx="8"
-        fill="#FFFBEB"
-        stroke="#E5DDD3"
-        strokeWidth="1.2"
+        width="34"
+        height="34"
+        rx="10"
+        fill="url(#royalBadgeBg)"
+        stroke="#D4B179"
+        strokeWidth="1.4"
       />
+      {/* Marigold floral petal halo */}
+      <circle cx="18" cy="18" r="11.5" fill="none" stroke="rgba(217, 130, 43, 0.28)" strokeWidth="1" strokeDasharray="2 2" />
+      <g fill="#D9822B" opacity="0.9">
+        <ellipse cx="18" cy="8.2" rx="1.6" ry="2.7" />
+        <ellipse cx="18" cy="27.8" rx="1.6" ry="2.7" />
+        <ellipse cx="8.2" cy="18" rx="2.7" ry="1.6" />
+        <ellipse cx="27.8" cy="18" rx="2.7" ry="1.6" />
+        <ellipse cx="11.1" cy="11.1" rx="1.5" ry="2.4" transform="rotate(-45 11.1 11.1)" />
+        <ellipse cx="24.9" cy="24.9" rx="1.5" ry="2.4" transform="rotate(-45 24.9 24.9)" />
+        <ellipse cx="24.9" cy="11.1" rx="1.5" ry="2.4" transform="rotate(45 24.9 11.1)" />
+        <ellipse cx="11.1" cy="24.9" rx="1.5" ry="2.4" transform="rotate(45 11.1 24.9)" />
+      </g>
+      {/* Inner crimson-gold mandap crest */}
+      <circle cx="18" cy="18" r="7.2" fill="#FFFDF9" stroke="url(#royalGoldRing)" strokeWidth="1.5" />
       <path
-        d="M8.5 12.5L16 6.5L23.5 12.5"
-        stroke="#B45309"
-        strokeWidth="1.75"
+        d="M13.5 18.8L18 14L22.5 18.8"
+        stroke="#C83E63"
+        strokeWidth="1.7"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path
-        d="M11 12.5V22.5M21 12.5V22.5M8.5 22.5H23.5"
-        stroke="#7C2D12"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <circle cx="16" cy="17.2" r="2.6" fill="#FEF3C7" stroke="#B45309" strokeWidth="1.4" />
+      <circle cx="18" cy="20.4" r="1.9" fill="#D9822B" />
     </svg>
   );
 }
@@ -59,10 +77,10 @@ function WeddingMotifIcon() {
 function CheckCircleIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <circle cx="8" cy="8" r="6.5" fill="#ECFDF5" stroke="#15803D" strokeWidth="1.3" />
+      <circle cx="8" cy="8" r="6.5" fill="#E8F8F0" stroke="#1F9D6B" strokeWidth="1.4" />
       <path
         d="M5.2 8.2L7.1 10.1L11 6.1"
-        stroke="#15803D"
+        stroke="#1F9D6B"
         strokeWidth="1.6"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -127,9 +145,11 @@ export function KpiBar({
   const assignedCount = plan ? Object.keys(plan.assignments).length : 0;
 
   const hasValidMovesMetric = hasPlan && confirmedGuests > 0 && assignedCount > 0;
-  const stabilityPct = hasValidMovesMetric
-    ? (Math.max(0, confirmedGuests - movedCount) / confirmedGuests) * 100
-    : null;
+  const naiveMoved = plan?.naive_comparison?.naive_moved_count ?? null;
+  const stabilityPct =
+    hasValidMovesMetric && naiveMoved !== null && naiveMoved > 0
+      ? Math.max(0, ((naiveMoved - movedCount) / naiveMoved) * 100)
+      : null;
 
   const statusText = isSolving ? 'SOLVING…' : hasPlan ? status : 'READY';
   const statusClass = isSolving
@@ -138,28 +158,42 @@ export function KpiBar({
       ? STATUS_CLASS[status]
       : 'kpi-status--ready';
 
+  const statusCardTone = isSolving
+    ? 'kpi-pill--amber'
+    : !hasPlan
+      ? ''
+      : status === 'OPTIMAL' || status === 'FEASIBLE'
+        ? 'kpi-pill--emerald'
+        : 'kpi-pill--crimson';
+
+  const violationsCardTone = !hasPlan
+    ? ''
+    : hardViolations > 0
+      ? 'kpi-pill--crimson'
+      : 'kpi-pill--emerald';
+
   return (
     <header className="top-header" aria-label="Header and Plan Metrics">
-      {/* Left: Wedding Motif + Serif Display Title */}
+      {/* Left: Royal Floral Emblem + Serif Display Title */}
       <div className="brand-lockup">
         <WeddingMotifIcon />
         <div className="brand-lockup__text">
           <h1 className="brand-lockup__title">SeatO AI — Shaadi Seating Solver</h1>
           <p className="brand-lockup__subtitle">
-            AI Wedding Seating Optimizer · AWS Winter Hacks
+            AI Wedding Seating Optimizer · Royal Banquet Hall
           </p>
         </div>
       </div>
 
-      {/* Center: 4 Compact Live-Data KPI Pills */}
+      {/* Center: 4 Compact State-Tinted Live-Data KPI Cards */}
       <div className="kpi-pills" role="region" aria-label="Live Optimization KPIs">
-        <div className="kpi-pill">
+        <div className={`kpi-pill ${statusCardTone}`}>
           <span className="kpi-pill__label">Status</span>
           <span className={`kpi-status ${statusClass}`}>{statusText}</span>
         </div>
 
         <div
-          className="kpi-pill"
+          className="kpi-pill kpi-pill--amber"
           title={hasPlan ? `${solveMs.toLocaleString()} ms` : 'Awaiting solve execution'}
         >
           <span className="kpi-pill__label">Solve Time</span>
@@ -168,7 +202,7 @@ export function KpiBar({
           </span>
         </div>
 
-        <div className="kpi-pill">
+        <div className={`kpi-pill ${violationsCardTone}`}>
           <span className="kpi-pill__label">Hard Violations</span>
           {!hasPlan ? (
             <span className="kpi-pill__value kpi-pill__value--num kpi-pill__muted">—</span>
@@ -185,7 +219,7 @@ export function KpiBar({
           )}
         </div>
 
-        <div className="kpi-pill">
+        <div className={`kpi-pill ${hasValidMovesMetric ? 'kpi-pill--moved' : ''}`}>
           <span className="kpi-pill__label">Moved</span>
           {!hasValidMovesMetric ? (
             <span className="kpi-pill__value kpi-pill__value--num kpi-pill__muted">—</span>
@@ -196,7 +230,7 @@ export function KpiBar({
               </span>
               {stabilityPct !== null && (
                 <span className="kpi-stability-chip">
-                  {movedCount === 0 ? '100%' : `${stabilityPct.toFixed(1)}%`}
+                  +{stabilityPct.toFixed(1)}% Stability
                 </span>
               )}
             </span>

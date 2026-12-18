@@ -118,7 +118,7 @@ export default function App() {
       }
       setExecution({
         status: 'RUNNING',
-        current_state: 'Starting...',
+        current_state: options?.isReset ? 'ResetState' : 'Starting...',
       });
 
       let sawDiagnoseStep = false;
@@ -312,6 +312,13 @@ export default function App() {
     setHighlightedGuestId(null);
     if (tableId !== null) {
       setIsDrawerOpen(false);
+      if (typeof window !== 'undefined' && window.innerWidth <= 1023) {
+        window.requestAnimationFrame(() => {
+          document
+            .querySelector('.inspector-panel')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
     }
   }, []);
 
@@ -325,14 +332,9 @@ export default function App() {
   );
 
   const handleToggleDrawer = useCallback(() => {
-    setIsDrawerOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setSelectedTableId(null);
-        setHighlightedGuestId(null);
-      }
-      return next;
-    });
+    setSelectedTableId(null);
+    setHighlightedGuestId(null);
+    setIsDrawerOpen((prev) => !prev);
   }, []);
 
   const handleReSolveWithRules = () => {
