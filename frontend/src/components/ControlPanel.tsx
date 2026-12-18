@@ -11,6 +11,7 @@ interface ControlPanelProps {
   diagnoseRan: boolean;
   relaxedRules: string[];
   errorMessage: string | null;
+  demoMode: boolean;
   onSolveInitial: () => void;
   onRsvpChaos: () => void;
   onForceImpossible: () => void;
@@ -117,14 +118,19 @@ function buildNarrativeText(
   confirmedGuests: number,
   isSolving: boolean,
   execution: StepExecutionState,
-  relaxedRules: string[]
+  relaxedRules: string[],
+  demoMode: boolean
 ): string {
   if (isSolving) {
-    return `AWS Step Functions executing ${execution.current_state} — running CP-SAT constraint solver…`;
+    return demoMode
+      ? `AWS Step Functions executing ${execution.current_state} — running CP-SAT constraint solver…`
+      : 'Updating seating...';
   }
 
   if (!plan) {
-    return `${tableCount || 40} tables and ${confirmedGuests} confirmed guests ready. Run Step 1 to optimize initial seating.`;
+    return demoMode
+      ? `${tableCount || 40} tables and ${confirmedGuests} confirmed guests ready. Run Step 1 to optimize initial seating.`
+      : `${tableCount || 40} tables and ${confirmedGuests} confirmed guests ready. Click Re-Optimize Seating to optimize seating.`;
   }
 
   if (plan.status === 'INFEASIBLE' || plan.status === 'UNKNOWN') {
@@ -167,6 +173,7 @@ export function ControlPanel({
   diagnoseRan,
   relaxedRules,
   errorMessage,
+  demoMode,
   onSolveInitial,
   onRsvpChaos,
   onForceImpossible,
@@ -187,7 +194,8 @@ export function ControlPanel({
     confirmedGuests,
     isSolving,
     execution,
-    relaxedRules
+    relaxedRules,
+    demoMode
   );
 
   // Compute ASL pipeline trace stage states
@@ -255,111 +263,138 @@ export function ControlPanel({
     ];
 
   return (
-    <section className="workflow-bar" aria-label="Guided Seating Workflow and Pipeline Trace">
-      {/* Centered 3-Step Horizontal Stepper */}
-      <div className="stepper-row">
-        <div className="stepper-track" role="group" aria-label="3-Step Guided Seating Workflow">
+    <section
+      className={`workflow-bar ${demoMode ? '' : 'workflow-bar--planner'}`}
+      aria-label={demoMode ? 'Guided Seating Workflow and Pipeline Trace' : 'Seating Planner Controls'}
+    >
+      {demoMode ? (
+        <>
+          {/* Centered 3-Step Horizontal Stepper */}
+          <div className="stepper-row">
+            <div className="stepper-track" role="group" aria-label="3-Step Guided Seating Workflow">
+              <button
+                type="button"
+                className={`step-card ${step1Active ? 'is-active' : ''} ${
+                  step1Done ? 'is-done' : ''
+                }`}
+                onClick={onSolveInitial}
+                disabled={isSolving}
+              >
+                <span className="step-card__icon">
+                  {step1Done ? <StepCheckIcon /> : <GridSeatingIcon />}
+                </span>
+                <span className="step-card__body">
+                  <span className="step-card__title">1. Initial Seating (400 Guests)</span>
+                  <span className="step-card__meta">Baseline CP-SAT solve</span>
+                </span>
+                {step1Active && <span className="step-badge step-badge--amber">Current Step</span>}
+              </button>
+
+              <span className="stepper-arrow" aria-hidden="true">
+                →
+              </span>
+
+              <button
+                type="button"
+                className={`step-card ${step2Active ? 'is-active' : ''} ${
+                  step2Done ? 'is-done' : ''
+                }`}
+                onClick={onRsvpChaos}
+                disabled={isSolving}
+              >
+                <span className="step-card__icon">
+                  {step2Done ? <StepCheckIcon /> : <UserPlusIcon />}
+                </span>
+                <span className="step-card__body">
+                  <span className="step-card__title">2. Late RSVPs (+6 Guests)</span>
+                  <span className="step-card__meta">Overflow Table 41 · Minimal Moves</span>
+                </span>
+                {step2Active && <span className="step-badge step-badge--amber">Current Step</span>}
+              </button>
+
+              <span className="stepper-arrow" aria-hidden="true">
+                →
+              </span>
+
+              <button
+                type="button"
+                className={`step-card step-card--conflict ${
+                  step3Active ? (plan?.status === 'INFEASIBLE' ? 'is-conflict' : 'is-relaxed') : ''
+                }`}
+                onClick={onForceImpossible}
+                disabled={isSolving}
+              >
+                <span className="step-card__icon">
+                  <ShieldAlertIcon />
+                </span>
+                <span className="step-card__body">
+                  <span className="step-card__title">3. Break a Rule (Conflict AI)</span>
+                  <span className="step-card__meta">MUS Diagnosis · 1-Click Relax</span>
+                </span>
+                {step3Active && (
+                  <span
+                    className={`step-badge ${
+                      plan?.status === 'INFEASIBLE' ? 'step-badge--crimson' : 'step-badge--emerald'
+                    }`}
+                  >
+                    {plan?.status === 'INFEASIBLE' ? 'Current Step' : 'Resolved'}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Narrative Banner + Compact ASL Pipeline Trace */}
+          <div className="workflow-meta-row">
+            <p
+              className={`narrative-banner ${
+                plan?.status === 'INFEASIBLE' ? 'is-conflict' : ''
+              }`}
+            >
+              {narrative}
+            </p>
+
+            <div className="pipeline-trace" aria-label="AWS Step Functions ASL Pipeline Trace">
+              {stages.map((stage, idx) => (
+                <span key={stage.id} className="pipeline-trace__item">
+                  {idx > 0 && (
+                    <span className="pipeline-trace__sep" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                  <span
+                    className={`pipeline-node pipeline-node--${stage.status}`}
+                    title={`ASL State: ${stage.asl}`}
+                  >
+                    <span className="pipeline-node__dot" aria-hidden="true" />
+                    <span>{stage.label}</span>
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="planner-toolbar">
           <button
             type="button"
-            className={`step-card ${step1Active ? 'is-active' : ''} ${
-              step1Done ? 'is-done' : ''
-            }`}
+            className="btn-reoptimize"
             onClick={onSolveInitial}
             disabled={isSolving}
           >
-            <span className="step-card__icon">
-              {step1Done ? <StepCheckIcon /> : <GridSeatingIcon />}
-            </span>
-            <span className="step-card__body">
-              <span className="step-card__title">1. Initial Seating (400 Guests)</span>
-              <span className="step-card__meta">Baseline CP-SAT solve</span>
-            </span>
-            {step1Active && <span className="step-badge step-badge--amber">Current Step</span>}
+            <GridSeatingIcon />
+            <span>Re-Optimize Seating</span>
           </button>
 
-          <span className="stepper-arrow" aria-hidden="true">
-            →
-          </span>
-
-          <button
-            type="button"
-            className={`step-card ${step2Active ? 'is-active' : ''} ${
-              step2Done ? 'is-done' : ''
+          <p
+            className={`narrative-banner ${
+              plan?.status === 'INFEASIBLE' ? 'is-conflict' : ''
             }`}
-            onClick={onRsvpChaos}
-            disabled={isSolving}
           >
-            <span className="step-card__icon">
-              {step2Done ? <StepCheckIcon /> : <UserPlusIcon />}
-            </span>
-            <span className="step-card__body">
-              <span className="step-card__title">2. Late RSVPs (+6 Guests)</span>
-              <span className="step-card__meta">Overflow Table 41 · Minimal Moves</span>
-            </span>
-            {step2Active && <span className="step-badge step-badge--amber">Current Step</span>}
-          </button>
-
-          <span className="stepper-arrow" aria-hidden="true">
-            →
-          </span>
-
-          <button
-            type="button"
-            className={`step-card step-card--conflict ${
-              step3Active ? (plan?.status === 'INFEASIBLE' ? 'is-conflict' : 'is-relaxed') : ''
-            }`}
-            onClick={onForceImpossible}
-            disabled={isSolving}
-          >
-            <span className="step-card__icon">
-              <ShieldAlertIcon />
-            </span>
-            <span className="step-card__body">
-              <span className="step-card__title">3. Break a Rule (Conflict AI)</span>
-              <span className="step-card__meta">MUS Diagnosis · 1-Click Relax</span>
-            </span>
-            {step3Active && (
-              <span
-                className={`step-badge ${
-                  plan?.status === 'INFEASIBLE' ? 'step-badge--crimson' : 'step-badge--emerald'
-                }`}
-              >
-                {plan?.status === 'INFEASIBLE' ? 'Current Step' : 'Resolved'}
-              </span>
-            )}
-          </button>
+            {narrative}
+          </p>
         </div>
-      </div>
-
-      {/* Narrative Banner + Compact ASL Pipeline Trace */}
-      <div className="workflow-meta-row">
-        <p
-          className={`narrative-banner ${
-            plan?.status === 'INFEASIBLE' ? 'is-conflict' : ''
-          }`}
-        >
-          {narrative}
-        </p>
-
-        <div className="pipeline-trace" aria-label="AWS Step Functions ASL Pipeline Trace">
-          {stages.map((stage, idx) => (
-            <span key={stage.id} className="pipeline-trace__item">
-              {idx > 0 && (
-                <span className="pipeline-trace__sep" aria-hidden="true">
-                  →
-                </span>
-              )}
-              <span
-                className={`pipeline-node pipeline-node--${stage.status}`}
-                title={`ASL State: ${stage.asl}`}
-              >
-                <span className="pipeline-node__dot" aria-hidden="true" />
-                <span>{stage.label}</span>
-              </span>
-            </span>
-          ))}
-        </div>
-      </div>
+      )}
 
       {errorMessage && (
         <div className="error-banner" role="alert">

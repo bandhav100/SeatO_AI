@@ -7,6 +7,8 @@ interface KpiBarProps {
   apiUrl: string | null;
   isSolving: boolean;
   execution: StepExecutionState;
+  demoMode: boolean;
+  onToggleDemoMode: () => void;
   onResetDemo: () => void;
 }
 
@@ -112,6 +114,8 @@ export function KpiBar({
   apiUrl,
   isSolving,
   execution,
+  demoMode,
+  onToggleDemoMode,
   onResetDemo,
 }: KpiBarProps) {
   const hasPlan = plan !== null;
@@ -200,33 +204,55 @@ export function KpiBar({
         </div>
       </div>
 
-      {/* Right: AWS Step Functions Status Pill + Clean Reset Button */}
+      {/* Right: AWS Step Functions Status Pill, Reset Button, and Demo Mode Toggle */}
       <div className="header-actions">
-        <div
-          className={`sfn-pill ${useMock ? 'sfn-pill--mock' : 'sfn-pill--live'} ${
-            isSolving ? 'is-running' : ''
-          }`}
-          title={
-            apiUrl
-              ? `AWS Step Functions (${execution.current_state}) · ${apiUrl}`
-              : `Mock Step Functions (${execution.current_state})`
-          }
-          role="status"
-        >
-          <span className="sfn-pill__dot" aria-hidden="true" />
-          <span className="sfn-pill__text">AWS Step Functions</span>
-          <span className="sfn-pill__mode">{useMock ? 'Mock' : 'Live'}</span>
-        </div>
+        {demoMode && (
+          <>
+            <div
+              className={`sfn-pill ${useMock ? 'sfn-pill--mock' : 'sfn-pill--live'} ${
+                isSolving ? 'is-running' : ''
+              }`}
+              title={
+                apiUrl
+                  ? `AWS Step Functions (${execution.current_state}) · ${apiUrl}`
+                  : `Mock Step Functions (${execution.current_state})`
+              }
+              role="status"
+            >
+              <span className="sfn-pill__dot" aria-hidden="true" />
+              <span className="sfn-pill__text">AWS Step Functions</span>
+              <span className="sfn-pill__mode">{useMock ? 'Mock' : 'Live'}</span>
+            </div>
+
+            <button
+              type="button"
+              className="btn-reset"
+              onClick={onResetDemo}
+              disabled={isSolving}
+              title="Reset venue & guest cohort to base state (POST /reset)"
+            >
+              <ResetIcon />
+              <span>Reset</span>
+            </button>
+          </>
+        )}
 
         <button
           type="button"
-          className="btn-reset"
-          onClick={onResetDemo}
-          disabled={isSolving}
-          title="Reset venue & guest cohort to base state (POST /reset)"
+          role="switch"
+          aria-checked={demoMode}
+          className={`demo-toggle ${demoMode ? 'is-on' : 'is-off'}`}
+          onClick={onToggleDemoMode}
+          title={
+            demoMode
+              ? 'Hide hackathon scenario controls'
+              : 'Show hackathon scenario controls'
+          }
         >
-          <ResetIcon />
-          <span>Reset</span>
+          <span className="demo-toggle__track" aria-hidden="true">
+            <span className="demo-toggle__thumb" />
+          </span>
+          <span className="demo-toggle__label">Demo Mode</span>
         </button>
       </div>
     </header>
