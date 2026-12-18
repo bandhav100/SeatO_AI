@@ -232,7 +232,8 @@ export function ControlPanel({
   // Compute ASL pipeline trace stage states
   const currentStageIdx = isSolving ? resolvePipelineStageIndex(execution.current_state) : -1;
   const hasCompletedRun = !isSolving && (plan !== null || execution.status === 'SUCCEEDED');
-  const diffSkipped = diagnoseRan || isConflictState;
+  const isInfeasibleResult =
+    diagnoseRan || plan?.status === 'INFEASIBLE' || plan?.status === 'UNKNOWN';
 
   const stages: Array<{ id: PipelineStageId; label: string; asl: string; status: PipelineStageStatus }> =
     [
@@ -275,7 +276,7 @@ export function ControlPanel({
               : 'diag-done'
             : 'skipped'
           : hasCompletedRun
-            ? diagnoseRan
+            ? isInfeasibleResult
               ? 'diag-done'
               : 'skipped'
             : 'idle',
@@ -285,11 +286,13 @@ export function ControlPanel({
         label: 'Compute Diff',
         asl: 'ComputeDiffAndSave',
         status: isSolving
-          ? currentStageIdx === 3
+          ? currentStageIdx === 3 && !diagnoseRan
             ? 'active'
-            : 'idle'
+            : diagnoseRan
+              ? 'skipped'
+              : 'idle'
           : hasCompletedRun
-            ? diffSkipped
+            ? isInfeasibleResult
               ? 'skipped'
               : 'done'
             : 'idle',

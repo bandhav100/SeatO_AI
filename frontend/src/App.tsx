@@ -168,14 +168,11 @@ export default function App() {
         }
 
         if (options?.selectTableId !== undefined) {
-          const allowAutoSelect = Boolean(plan) || options.selectTableId === null;
           const targetId =
-            allowAutoSelect &&
-            options.selectTableId &&
-            normalizedState.tables.some((t) => t.table_id === options.selectTableId)
-              ? options.selectTableId
-              : options.selectTableId === null || !plan
-                ? null
+            !plan || options.selectTableId === null
+              ? null
+              : normalizedState.tables.some((t) => t.table_id === options.selectTableId)
+                ? options.selectTableId
                 : (normalizedState.tables[0]?.table_id ?? null);
           setSelectedTableId(targetId);
           setHighlightedGuestId(null);
@@ -211,13 +208,12 @@ export default function App() {
     fetchState({ signal: controller.signal })
       .then((initialState) => {
         setState(initialState);
-        const defaultTableId =
-          initialState.active_plan === null
-            ? null
-            : (initialState.active_plan.conflicts?.[0]?.table_ids?.[0] ??
-              (initialState.tables.some((t) => t.table_id === 'T03')
-                ? 'T03'
-                : (initialState.tables[0]?.table_id ?? null)));
+        const defaultTableId = initialState.active_plan
+          ? (initialState.active_plan.conflicts?.[0]?.table_ids?.[0] ??
+            (initialState.tables.some((t) => t.table_id === 'T03')
+              ? 'T03'
+              : (initialState.tables[0]?.table_id ?? null)))
+          : null;
         setSelectedTableId(defaultTableId);
         if (initialState.active_plan) {
           const isConflict =
@@ -292,7 +288,7 @@ export default function App() {
     setDiagnoseRan(false);
     setRuleToggles(DEFAULT_RULE_TOGGLES);
     void executeWorkflow((opts) => resetDemo(opts), {
-      selectTableId: 'T03',
+      selectTableId: null,
       isReset: true,
     });
   };

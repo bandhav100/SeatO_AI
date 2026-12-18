@@ -1173,6 +1173,7 @@ body,
   border: 1px solid var(--border-stone);
   border-radius: 9px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .zoom-btn {
@@ -2566,5 +2567,17 @@ body,
   .field-row,
   .checkbox-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 780px) and (min-width: 960px) {
+  .inspector-panel {
+    overflow-y: auto;
+  }
+
+  .inspector-body {
+    flex: 1 0 auto;
+    min-height: 240px;
+    overflow-y: visible;
   }
 }
