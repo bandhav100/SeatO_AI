@@ -4,6 +4,7 @@ import { deriveWhySeatedHere } from '../utils/seating';
 
 interface TablePopoverProps {
   table: Table | null;
+  useMock: boolean;
   guests: Guest[];
   moved: MovedGuest[];
   relaxedRules: string[];
@@ -82,6 +83,7 @@ function AlertIcon() {
 
 export function TablePopover({
   table,
+  useMock,
   guests,
   moved,
   relaxedRules,
@@ -231,28 +233,30 @@ export function TablePopover({
                         )}
                       </div>
 
-                      <div className="guest-row__actions">
-                        <button
-                          type="button"
-                          className={`lock-btn ${isLockedHere ? 'is-locked' : ''}`}
-                          onClick={() => onToggleLock(guest.guest_id, table.table_id)}
-                          title={isLockedHere ? 'Unlock seat' : 'Pin guest to this table'}
-                          aria-label={isLockedHere ? `Unlock ${guest.name}` : `Pin ${guest.name} to ${table.table_id}`}
-                        >
-                          <LockIcon locked={isLockedHere} />
-                          <span>{isLockedHere ? 'Locked' : 'Pin'}</span>
-                        </button>
+                      {useMock && (
+                        <div className="guest-row__actions">
+                          <button
+                            type="button"
+                            className={`lock-btn ${isLockedHere ? 'is-locked' : ''}`}
+                            onClick={() => onToggleLock(guest.guest_id, table.table_id)}
+                            title={isLockedHere ? 'Unlock seat' : 'Pin guest to this table'}
+                            aria-label={isLockedHere ? `Unlock ${guest.name}` : `Pin ${guest.name} to ${table.table_id}`}
+                          >
+                            <LockIcon locked={isLockedHere} />
+                            <span>{isLockedHere ? 'Locked' : 'Pin'}</span>
+                          </button>
 
-                        <button
-                          type="button"
-                          className="free-seat-btn"
-                          onClick={() => onFreeSeat(guest.guest_id, table.table_id)}
-                          title={`Free Seat — mark ${guest.name} as left`}
-                          aria-label={`Free seat for ${guest.name} at ${table.table_id}`}
-                        >
-                          ×
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            className="free-seat-btn"
+                            onClick={() => onFreeSeat(guest.guest_id, table.table_id)}
+                            title={`Free Seat — mark ${guest.name} as left`}
+                            aria-label={`Free seat for ${guest.name} at ${table.table_id}`}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Line 2: Compact subtle pills for why seated here */}
