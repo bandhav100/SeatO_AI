@@ -52,7 +52,6 @@ known-first-party = [
     "solver",
     "diff",
     "handler",
-    "parse_constraints",
     "load_seed",
     "benchmark",
 ]
