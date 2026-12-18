@@ -187,7 +187,7 @@ export function RuleDrawer({
                   onChange={(e) => setKeepApartId(e.target.value)}
                 >
                   <option value="">None</option>
-                  {guests.slice(0, 60).map((g) => (
+                  {guests.map((g) => (
                     <option key={g.guest_id} value={g.guest_id}>
                       {g.guest_id} {g.name} ({assignments[g.guest_id] ?? 'Unseated'})
                     </option>
