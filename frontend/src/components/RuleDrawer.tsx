@@ -99,14 +99,16 @@ export function RuleDrawer({
   };
 
   return (
-    <aside className="rule-drawer" aria-label="Guest and Rule Configuration Drawer">
+    <aside className="rule-drawer" aria-label="Add Guest Drawer">
       <div className="rule-drawer__header">
         <div>
-          <h2 className="rule-drawer__title">Guest &amp; Rule Drawer</h2>
+          <h2 className="rule-drawer__title">
+            {useMock ? 'Add Guest & Rules' : 'Add Late RSVP Guest'}
+          </h2>
           <p className="rule-drawer__subtitle">
             {useMock
-              ? 'Add late RSVPs or toggle solver constraints'
-              : 'Add late RSVPs and re-solve seating'}
+              ? 'Assigns G901+ guest ID and runs stability-aware solve'
+              : 'Assigns G901+ guest ID and triggers live Step Functions re-solve'}
           </p>
         </div>
         <button
@@ -120,9 +122,8 @@ export function RuleDrawer({
       </div>
 
       <div className="rule-drawer__content">
-        {/* Section 1: Add Guest */}
         <section className="drawer-section">
-          <h3 className="drawer-section__heading">Add Guest</h3>
+          <h3 className="drawer-section__heading">New Guest Details</h3>
           <form className="drawer-form" onSubmit={handleAddSubmit}>
             <label className="field-label">
               Full Name
@@ -231,18 +232,18 @@ export function RuleDrawer({
               </label>
             </div>
 
-            <button type="submit" className="btn btn--primary btn--full" disabled={isSolving}>
+            <button type="submit" className="btn btn--emerald btn--full" disabled={isSolving}>
               + Add Guest &amp; Re-Solve
             </button>
           </form>
         </section>
 
-        {/* Section 2: Manual Rule Toggles (mock mode only — live mode uses POST /rsvp & POST /relax) */}
+        {/* Unbacked rule toggles & NL parser strictly hidden in live mode */}
         {(useMock || relaxedRules.length > 0) && (
           <section className="drawer-section">
             {useMock && (
               <>
-                <h3 className="drawer-section__heading">Manual Rule Toggles</h3>
+                <h3 className="drawer-section__heading">Solver Constraint Toggles</h3>
                 <div className="toggle-list">
                   {(
                     [
@@ -276,7 +277,7 @@ export function RuleDrawer({
 
             {relaxedRules.length > 0 && (
               <div className="relaxed-rules-box">
-                <span className="relaxed-rules-box__title">Active Relaxations (META#ACTIVE):</span>
+                <span className="relaxed-rules-box__title">Active Relaxations:</span>
                 <div className="relaxed-rules-box__chips">
                   {relaxedRules.map((rule) => (
                     <code key={rule} className="relaxed-rule-chip">
@@ -289,12 +290,11 @@ export function RuleDrawer({
           </section>
         )}
 
-        {/* Section 3: Stretch Bedrock NL Rule Parser (mock mode only) */}
         {useMock && (
           <section className="drawer-section">
             <div className="drawer-section__header-row">
-              <h3 className="drawer-section__heading">Bedrock NL Rule Parser</h3>
-              <span className="optional-tag">Stretch</span>
+              <h3 className="drawer-section__heading">Bedrock NL Rule Preview</h3>
+              <span className="optional-tag">Mock</span>
             </div>
             <textarea
               className="field-textarea"
@@ -309,7 +309,7 @@ export function RuleDrawer({
               onClick={handleParseNl}
               disabled={nlLoading || !nlText.trim()}
             >
-              {nlLoading ? 'Parsing Rule…' : 'Parse Natural Language Rule'}
+              {nlLoading ? 'Parsing Rule…' : 'Preview Natural Language Rule'}
             </button>
 
             {nlError && <p className="nl-error">{nlError}</p>}

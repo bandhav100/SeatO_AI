@@ -49,12 +49,13 @@ const EMPTY_STATE: StateResponse = {
 export default function App() {
   const apiConfig = useMemo(() => getApiConfigSummary(), []);
   const [state, setState] = useState<StateResponse>(EMPTY_STATE);
-  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [selectedTableId, setSelectedTableId] = useState<string | null>('T03');
   const [hoveredTableId, setHoveredTableId] = useState<string | null>(null);
   const [highlightedGuestId, setHighlightedGuestId] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isSolving, setIsSolving] = useState(false);
+  const [diagnoseRan, setDiagnoseRan] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [ruleToggles, setRuleToggles] = useState<ManualRuleToggles>(DEFAULT_RULE_TOGGLES);
   const [execution, setExecution] = useState<StepExecutionState>({
@@ -82,23 +83,34 @@ export default function App() {
         onStepUpdate: (currentState: string, arn: string) => void;
         signal: AbortSignal;
       }) => Promise<StateResponse>,
-      options?: { selectTableId?: string | null }
+      options?: { selectTableId?: string | null; isReset?: boolean }
     ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
+      // Clear stale errors, diagnosis state, and conflict banners immediately at job start
       setIsSolving(true);
       setErrorMessage(null);
+      setDiagnoseRan(false);
+      if (options?.isReset) {
+        setState((prev) => ({ ...prev, active_plan: null }));
+      }
       setExecution({
         status: 'RUNNING',
-        current_state: 'Starting...',
+        current_state: options?.isReset ? 'ResetState' : 'ValidateConstraints',
       });
+
+      let sawDiagnoseStep = false;
 
       try {
         const nextState = await runner({
           signal: controller.signal,
           onStepUpdate: (currentState, arn) => {
+            if (currentState.toLowerCase().includes('diagnose')) {
+              sawDiagnoseStep = true;
+              setDiagnoseRan(true);
+            }
             setExecution({
               status: 'RUNNING',
               execution_arn: arn,
@@ -107,24 +119,45 @@ export default function App() {
           },
         });
 
-        setState(nextState);
+        const normalizedState: StateResponse =
+          options?.isReset &&
+          nextState.active_plan?.status === 'UNKNOWN' &&
+          nextState.active_plan.conflicts.length === 0
+            ? { ...nextState, active_plan: null }
+            : nextState;
 
-        const plan = nextState.active_plan;
-        const isConflict = plan?.status === 'INFEASIBLE' || plan?.status === 'UNKNOWN';
-        setExecution({
-          status: isConflict ? 'FAILED' : 'SUCCEEDED',
-          execution_arn: plan?.execution_arn,
-          current_state: isConflict
-            ? 'DiagnoseAndRelax'
-            : plan?.mode === 'relax'
-              ? 'RelaxationApplied'
-              : 'AuditAndPersist',
-        });
+        setState(normalizedState);
+
+        const plan = normalizedState.active_plan;
+        if (!plan) {
+          setDiagnoseRan(false);
+          setExecution({
+            status: 'IDLE',
+            current_state: 'Ready',
+          });
+        } else {
+          const isConflict = plan.status === 'INFEASIBLE' || plan.status === 'UNKNOWN';
+          const didDiagnose =
+            sawDiagnoseStep || isConflict || plan.mode === 'impossible';
+          setDiagnoseRan(didDiagnose);
+          setExecution({
+            status: isConflict ? 'FAILED' : 'SUCCEEDED',
+            execution_arn: plan.execution_arn,
+            current_state: isConflict ? 'DiagnoseAndRelax' : 'ComputeDiffAndSave',
+          });
+        }
 
         if (options?.selectTableId !== undefined) {
-          setSelectedTableId(options.selectTableId);
+          const targetId =
+            options.selectTableId &&
+            normalizedState.tables.some((t) => t.table_id === options.selectTableId)
+              ? options.selectTableId
+              : options.selectTableId === null
+                ? null
+                : (normalizedState.tables[0]?.table_id ?? null);
+          setSelectedTableId(targetId);
           setHighlightedGuestId(null);
-          if (options.selectTableId !== null) {
+          if (targetId !== null) {
             setIsDrawerOpen(false);
           }
         } else if (plan?.conflicts?.[0]?.table_ids?.[0]) {
@@ -156,11 +189,27 @@ export default function App() {
     fetchState({ signal: controller.signal })
       .then((initialState) => {
         setState(initialState);
+        const defaultTableId =
+          initialState.active_plan?.conflicts?.[0]?.table_ids?.[0] ??
+          (initialState.tables.some((t) => t.table_id === 'T03')
+            ? 'T03'
+            : (initialState.tables[0]?.table_id ?? null));
+        setSelectedTableId(defaultTableId);
         if (initialState.active_plan) {
+          const isConflict =
+            initialState.active_plan.status === 'INFEASIBLE' ||
+            initialState.active_plan.status === 'UNKNOWN';
+          setDiagnoseRan(isConflict || initialState.active_plan.mode === 'impossible');
           setExecution({
-            status: 'SUCCEEDED',
+            status: isConflict ? 'FAILED' : 'SUCCEEDED',
             execution_arn: initialState.active_plan.execution_arn,
-            current_state: 'InitialPlanReady',
+            current_state: isConflict ? 'DiagnoseAndRelax' : 'ComputeDiffAndSave',
+          });
+        } else {
+          setDiagnoseRan(false);
+          setExecution({
+            status: 'IDLE',
+            current_state: 'Ready',
           });
         }
       })
@@ -181,7 +230,10 @@ export default function App() {
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (e.target instanceof Element && e.target.closest('.guest-search')) return;
+      if (e.target instanceof Element && e.target.closest('.inspector-search')) {
+        (e.target as HTMLElement).blur();
+        return;
+      }
       setIsDrawerOpen(false);
       setSelectedTableId(null);
       setHighlightedGuestId(null);
@@ -191,7 +243,7 @@ export default function App() {
   }, []);
 
   const handleSolveInitial = () => {
-    void executeWorkflow((opts) => solveInitialPlan(opts), { selectTableId: null });
+    void executeWorkflow((opts) => solveInitialPlan(opts), { selectTableId: 'T03' });
   };
 
   const handleRsvpChaos = () => {
@@ -212,8 +264,13 @@ export default function App() {
     setHoveredTableId(null);
     setHighlightedGuestId(null);
     setIsDrawerOpen(false);
+    setErrorMessage(null);
+    setDiagnoseRan(false);
     setRuleToggles(DEFAULT_RULE_TOGGLES);
-    void executeWorkflow((opts) => resetDemo(opts), { selectTableId: null });
+    void executeWorkflow((opts) => resetDemo(opts), {
+      selectTableId: 'T03',
+      isReset: true,
+    });
   };
 
   const handleAddGuest = (guestInput: NewGuestInput) => {
@@ -248,14 +305,7 @@ export default function App() {
   );
 
   const handleToggleDrawer = useCallback(() => {
-    setIsDrawerOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setSelectedTableId(null);
-        setHighlightedGuestId(null);
-      }
-      return next;
-    });
+    setIsDrawerOpen((prev) => !prev);
   }, []);
 
   const handleReSolveWithRules = () => {
@@ -355,14 +405,21 @@ export default function App() {
   const moved = plan?.moved ?? [];
   const conflicts = plan?.conflicts ?? [];
   const suggestedRelaxation = plan?.suggested_relaxation ?? null;
+
+  // Never show a stale conflict banner while a job is running or when plan is null
   const showConflictBanner =
+    !isSolving &&
     plan !== null &&
     (planStatus === 'INFEASIBLE' || planStatus === 'UNKNOWN' || conflicts.length > 0);
 
-  const activePopoverTableId = selectedTableId;
+  const confirmedGuestsCount = useMemo(
+    () => state.guests.filter((g) => g.rsvp_status === 'confirmed').length,
+    [state.guests]
+  );
+
   const activePopoverTable = useMemo(
-    () => state.tables.find((t) => t.table_id === activePopoverTableId) ?? null,
-    [state.tables, activePopoverTableId]
+    () => state.tables.find((t) => t.table_id === selectedTableId) ?? null,
+    [state.tables, selectedTableId]
   );
 
   const activePopoverGuests = useMemo(() => {
@@ -378,31 +435,80 @@ export default function App() {
     <div className="app-shell">
       <KpiBar
         plan={plan}
-        tableCount={state.tables.length}
         guests={state.guests}
         useMock={apiConfig.useMock}
         apiUrl={apiConfig.apiUrl}
         isSolving={isSolving}
+        execution={execution}
+        onResetDemo={handleResetDemo}
       />
 
       <ControlPanel
+        plan={plan}
+        tableCount={state.tables.length}
+        confirmedGuests={confirmedGuestsCount}
         activeMode={plan?.mode ?? null}
         isSolving={isSolving}
-        isDrawerOpen={isDrawerOpen}
         execution={execution}
+        diagnoseRan={diagnoseRan}
+        relaxedRules={state.meta.relaxed_rules}
         errorMessage={errorMessage}
-        guests={state.guests}
-        assignments={assignments}
         onSolveInitial={handleSolveInitial}
         onRsvpChaos={handleRsvpChaos}
         onForceImpossible={handleForceImpossible}
-        onToggleDrawer={handleToggleDrawer}
-        onResetDemo={handleResetDemo}
-        onSelectGuest={handleSelectSearchResult}
       />
 
       <main className="main-stage">
         <div className="floorplan-container">
+          {/* MUS Conflict Diagnosis Panel + 1-Click Relax Rule CTA */}
+          {showConflictBanner && (
+            <div className="mus-conflict-panel" role="alert">
+              <div className="mus-conflict-panel__main">
+                <div className="mus-conflict-panel__head">
+                  <span className="mus-conflict-panel__badge">
+                    {planStatus} · MUS CONFLICT
+                  </span>
+                  <span className="mus-conflict-panel__summary">
+                    Minimal Unsatisfiable Subset diagnosed by OR-Tools
+                  </span>
+                </div>
+
+                {conflicts.length > 0 ? (
+                  <ul className="conflict-list">
+                    {conflicts.map((item, idx) => (
+                      <li key={`${item.code}-${idx}`} className="conflict-list__item">
+                        <span className="conflict-code">{item.code}</span>
+                        <span>{item.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="conflict-banner__message">
+                    Solver returned {planStatus} with no feasible seating assignment.
+                  </p>
+                )}
+
+                {suggestedRelaxation && (
+                  <p className="conflict-banner__suggestion">
+                    Recommended Fix: <strong>{suggestedRelaxation.label}</strong> —{' '}
+                    {suggestedRelaxation.impact_summary}
+                  </p>
+                )}
+              </div>
+
+              {suggestedRelaxation && (
+                <button
+                  type="button"
+                  className="btn btn--emerald btn--relax"
+                  onClick={() => handleApplyRelaxation(suggestedRelaxation.rule_key)}
+                  disabled={isSolving}
+                >
+                  Relax Rule
+                </button>
+              )}
+            </div>
+          )}
+
           <FloorplanSvg
             tables={state.tables}
             guests={state.guests}
@@ -415,49 +521,6 @@ export default function App() {
             onHoverTable={setHoveredTableId}
           />
 
-          {/* Compact Floating Conflict Banner pinned to top-center of floorplan */}
-          {showConflictBanner && (
-            <div className="conflict-banner conflict-banner--floating" role="alert">
-              <div className="conflict-banner__content">
-                <div className="conflict-banner__badge">{planStatus} CONFLICT</div>
-                <div className="conflict-banner__text">
-                  {conflicts.length > 0 ? (
-                    <ul className="conflict-list">
-                      {conflicts.map((item, idx) => (
-                        <li key={`${item.code}-${idx}`} className="conflict-list__item">
-                          <span className="conflict-code">{item.code}</span>
-                          <span>{item.label}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="conflict-banner__message">
-                      Solver returned {planStatus} with no feasible seating assignment.
-                    </p>
-                  )}
-
-                  {suggestedRelaxation && (
-                    <p className="conflict-banner__suggestion">
-                      Suggested Relaxation: <strong>{suggestedRelaxation.label}</strong> (
-                      <code>{suggestedRelaxation.rule_key}</code>) —{' '}
-                      {suggestedRelaxation.impact_summary}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {suggestedRelaxation && (
-                <button
-                  type="button"
-                  className="btn btn--emerald"
-                  onClick={() => handleApplyRelaxation(suggestedRelaxation.rule_key)}
-                  disabled={isSolving}
-                >
-                  Apply Suggested Relaxation
-                </button>
-              )}
-            </div>
-          )}
           {statusToast && (
             <div className="status-toast" role="status" aria-live="polite">
               <span className="status-toast__dot" aria-hidden="true" />
@@ -468,15 +531,22 @@ export default function App() {
 
         <TablePopover
           table={activePopoverTable}
+          tables={state.tables}
+          allGuests={state.guests}
+          assignments={assignments}
           useMock={apiConfig.useMock}
           guests={activePopoverGuests}
           moved={moved}
           relaxedRules={state.meta.relaxed_rules}
           highlightedGuestId={highlightedGuestId}
-          isPinned={Boolean(
-            selectedTableId && activePopoverTable?.table_id === selectedTableId
-          )}
+          naiveComparison={plan?.naive_comparison ?? null}
+          movedCount={plan?.moved_count ?? moved.length}
+          solveMs={plan?.solve_ms ?? 0}
+          isDrawerOpen={isDrawerOpen}
           onClose={() => handleSelectTable(null)}
+          onSelectGuest={handleSelectSearchResult}
+          onSelectTable={(tid) => handleSelectTable(tid)}
+          onToggleDrawer={handleToggleDrawer}
           onToggleLock={handleToggleLock}
           onFreeSeat={handleFreeSeat}
         />
