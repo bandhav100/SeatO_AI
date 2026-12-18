@@ -2,7 +2,6 @@ import mockConflictRaw from '../../../shared/mock_conflict.json';
 import mockDiffRaw from '../../../shared/mock_diff_plan.json';
 import mockInitialRaw from '../../../shared/mock_initial_plan.json';
 import {
-  EVENT_ID_DEFAULT,
   type AsyncExecutionAccepted,
   type ExecutionResponse,
   type Guest,
@@ -175,7 +174,7 @@ async function postAsyncAndPoll(
   options?: RequestOptions
 ): Promise<{ execution: ExecutionResponse; state: StateResponse }> {
   const baseUrl = assertApiConfigured();
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   const response = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
@@ -202,7 +201,7 @@ async function postAsyncAndPoll(
     throw new Error(`${path} response missing execution_arn.`);
   }
 
-  options?.onStepUpdate?.('PrecheckConstraints', accepted.execution_arn);
+  options?.onStepUpdate?.('Starting...', accepted.execution_arn);
   const execution = await pollExecution(
     accepted.execution_arn,
     options?.onStepUpdate,
@@ -226,7 +225,7 @@ export async function fetchState(options?: RequestOptions): Promise<StateRespons
   }
 
   const baseUrl = assertApiConfigured();
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
   const response = await fetch(`${baseUrl}/state?event_id=${encodeURIComponent(eventId)}`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -245,7 +244,7 @@ export async function fetchState(options?: RequestOptions): Promise<StateRespons
  * POST /solve { event_id, mode: "initial" } -> loads mock_initial_plan.json when USE_MOCK=true
  */
 export async function solveInitialPlan(options?: RequestOptions): Promise<StateResponse> {
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
     const initialState = cloneInitialState();
@@ -273,7 +272,7 @@ export async function solveInitialPlan(options?: RequestOptions): Promise<StateR
  * POST /rsvp { event_id, preset: "chaos_rsvp" } -> loads mock_diff_plan.json when USE_MOCK=true
  */
 export async function triggerRsvpChaos(options?: RequestOptions): Promise<StateResponse> {
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
     const diffState = cloneDiffState();
@@ -309,7 +308,7 @@ export async function triggerRsvpChaos(options?: RequestOptions): Promise<StateR
 export async function forceImpossibleConstraint(
   options?: RequestOptions
 ): Promise<StateResponse> {
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
     const conflictPlan = cloneConflictPlan();
@@ -358,7 +357,7 @@ export async function applyRelaxation(
   currentState: StateResponse,
   options?: RequestOptions
 ): Promise<StateResponse> {
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
     const diffState = cloneDiffState();
@@ -449,7 +448,7 @@ export async function applyRelaxation(
  * POST /reset { event_id } -> resets cleanly to 40 base tables & initial plan
  */
 export async function resetDemo(options?: RequestOptions): Promise<StateResponse> {
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
     const initialState = cloneInitialState();
@@ -496,7 +495,7 @@ export async function addGuestAndReSolve(
   ruleToggles: ManualRuleToggles,
   options?: RequestOptions
 ): Promise<StateResponse> {
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   const nextNumericId =
     currentState.guests.reduce((max, g) => {
@@ -570,7 +569,7 @@ export async function reSolveWithRules(
   ruleToggles: ManualRuleToggles,
   options?: RequestOptions
 ): Promise<StateResponse> {
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
     const arn = `arn:aws:states:ap-south-1:000000000000:execution:shaadi:mock-rules-${Date.now()}`;
@@ -624,7 +623,7 @@ export async function parseNaturalLanguageRule(
   text: string,
   options?: RequestOptions
 ): Promise<ParsedConstraintsPreview> {
-  const eventId = options?.eventId ?? EVENT_ID_DEFAULT;
+  const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
     await sleep(160, options?.signal);

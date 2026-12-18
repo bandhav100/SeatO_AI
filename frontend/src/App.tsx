@@ -109,8 +109,12 @@ export default function App() {
 
         if (options?.selectTableId !== undefined) {
           setSelectedTableId(options.selectTableId);
+          if (options.selectTableId !== null) {
+            setIsDrawerOpen(false);
+          }
         } else if (plan?.conflicts?.[0]?.table_ids?.[0]) {
           setSelectedTableId(plan.conflicts[0].table_ids[0]);
+          setIsDrawerOpen(false);
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -193,6 +197,23 @@ export default function App() {
     }));
   };
 
+  const handleSelectTable = useCallback((tableId: string | null) => {
+    setSelectedTableId(tableId);
+    if (tableId !== null) {
+      setIsDrawerOpen(false);
+    }
+  }, []);
+
+  const handleToggleDrawer = useCallback(() => {
+    setIsDrawerOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setSelectedTableId(null);
+      }
+      return next;
+    });
+  }, []);
+
   const handleReSolveWithRules = () => {
     void executeWorkflow((opts) => reSolveWithRules(state, ruleToggles, opts));
   };
@@ -233,9 +254,14 @@ export default function App() {
   };
 
   const plan = state.active_plan;
+  const planStatus = plan?.status ?? 'UNKNOWN';
   const assignments = plan?.assignments ?? {};
   const moved = plan?.moved ?? [];
   const conflicts = plan?.conflicts ?? [];
+  const suggestedRelaxation = plan?.suggested_relaxation ?? null;
+  const showConflictBanner =
+    plan !== null &&
+    (planStatus === 'INFEASIBLE' || planStatus === 'UNKNOWN' || conflicts.length > 0);
 
   const activePopoverTableId = selectedTableId;
   const activePopoverTable = useMemo(
@@ -265,33 +291,75 @@ export default function App() {
 
       <ControlPanel
         activeMode={plan?.mode ?? null}
-        planStatus={plan?.status ?? 'UNKNOWN'}
         isSolving={isSolving}
         isDrawerOpen={isDrawerOpen}
         execution={execution}
-        conflicts={conflicts}
-        suggestedRelaxation={plan?.suggested_relaxation ?? null}
         errorMessage={errorMessage}
         onSolveInitial={handleSolveInitial}
         onRsvpChaos={handleRsvpChaos}
         onForceImpossible={handleForceImpossible}
-        onApplyRelaxation={handleApplyRelaxation}
-        onToggleDrawer={() => setIsDrawerOpen((prev) => !prev)}
+        onToggleDrawer={handleToggleDrawer}
         onResetDemo={handleResetDemo}
       />
 
       <main className="main-stage">
-        <FloorplanSvg
-          tables={state.tables}
-          guests={state.guests}
-          assignments={assignments}
-          moved={moved}
-          conflicts={conflicts}
-          selectedTableId={selectedTableId}
-          hoveredTableId={hoveredTableId}
-          onSelectTable={setSelectedTableId}
-          onHoverTable={setHoveredTableId}
-        />
+        <div className="floorplan-container">
+          <FloorplanSvg
+            tables={state.tables}
+            guests={state.guests}
+            assignments={assignments}
+            moved={moved}
+            conflicts={conflicts}
+            selectedTableId={selectedTableId}
+            hoveredTableId={hoveredTableId}
+            onSelectTable={handleSelectTable}
+            onHoverTable={setHoveredTableId}
+          />
+
+          {/* Compact Floating Conflict Banner pinned to top-center of floorplan */}
+          {showConflictBanner && (
+            <div className="conflict-banner conflict-banner--floating" role="alert">
+              <div className="conflict-banner__content">
+                <div className="conflict-banner__badge">{planStatus} CONFLICT</div>
+                <div className="conflict-banner__text">
+                  {conflicts.length > 0 ? (
+                    <ul className="conflict-list">
+                      {conflicts.map((item, idx) => (
+                        <li key={`${item.code}-${idx}`} className="conflict-list__item">
+                          <span className="conflict-code">{item.code}</span>
+                          <span>{item.label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="conflict-banner__message">
+                      Solver returned {planStatus} with no feasible seating assignment.
+                    </p>
+                  )}
+
+                  {suggestedRelaxation && (
+                    <p className="conflict-banner__suggestion">
+                      Suggested Relaxation: <strong>{suggestedRelaxation.label}</strong> (
+                      <code>{suggestedRelaxation.rule_key}</code>) —{' '}
+                      {suggestedRelaxation.impact_summary}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {suggestedRelaxation && (
+                <button
+                  type="button"
+                  className="btn btn--emerald"
+                  onClick={() => handleApplyRelaxation(suggestedRelaxation.rule_key)}
+                  disabled={isSolving}
+                >
+                  Apply Suggested Relaxation
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         <TablePopover
           table={activePopoverTable}

@@ -37,7 +37,7 @@ export function KpiBar({
       <div className="kpi-brand">
         <div className="kpi-brand__title-row">
           <span className="kpi-brand__dot" aria-hidden="true" />
-          <h1 className="kpi-brand__title">Shaadi Seating Solver</h1>
+          <h1 className="kpi-brand__title">SeatO AI — Shaadi Seating Solver</h1>
           <span
             className={`mode-pill ${useMock ? 'mode-pill--mock' : 'mode-pill--live'}`}
             title={apiUrl ? `API: ${apiUrl}` : 'Using local mock snapshots'}
