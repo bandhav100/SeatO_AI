@@ -86,7 +86,7 @@ def _start_sfn(event_id, mode, meta):
     plans_tbl.put_item(Item=_to_ddb({**meta, "plan_id": "META#ACTIVE"}))
     return response(202, {"execution_arn": execution_arn, "status": "RUNNING", "event_id": event_id, "mode": mode})
 
-def lambda_handler(event, context):
+def _handle_request(event, context):
     method = event.get("requestContext", {}).get("http", {}).get("method", "")
     path = event.get("rawPath", "")
     route_key = event.get("routeKey", f"{method} {path}")
@@ -111,7 +111,35 @@ def lambda_handler(event, context):
         meta = _get_or_init_meta(event_id)
         if _is_execution_running(meta.get("active_execution_arn")):
             return response(409, {"error": "An execution is already RUNNING", "execution_arn": meta["active_execution_arn"]})
-        _apply_delta(build_chaos_rsvp_delta(event_id))
+
+        manual_guests = body.get("guests") or []
+        if manual_guests:
+            with guests_tbl.batch_writer() as batch:
+                for g in manual_guests:
+                    guest_item = {
+                        **g,
+                        "event_id": event_id,
+                        "guest_id": g.get("guest_id") or f"G-RSVP-{uuid.uuid4().hex[:6].upper()}",
+                        "cohort": "manual",
+                        "rsvp_status": "confirmed",
+                    }
+                    batch.put_item(Item=_to_ddb(guest_item))
+
+            all_guests = _query_all(guests_tbl, event_id)
+            confirmed_count = sum(1 for g in all_guests if g.get("rsvp_status", "confirmed") == "confirmed")
+            all_tables = _query_all(venues_tbl, event_id)
+            if confirmed_count > 400 and not any(t.get("table_id") == "T41" for t in all_tables):
+                venues_tbl.put_item(Item=_to_ddb({
+                    "event_id": event_id,
+                    "table_id": "T41",
+                    "name": "Table 41",
+                    "capacity": 10,
+                    "zone": "neutral",
+                    "is_base": False,
+                }))
+        else:
+            _apply_delta(build_chaos_rsvp_delta(event_id))
+
         return _start_sfn(event_id, "rsvp", meta)
 
     if route_key == "POST /force-impossible" or (method == "POST" and path.endswith("/force-impossible")):
@@ -170,3 +198,10 @@ def lambda_handler(event, context):
         return response(200, {"event_id": event_id, "removed_guest_ids": rem_g, "removed_table_ids": rem_t, "meta": meta})
 
     return response(404, {"error": f"Unsupported route: {route_key}"})
+
+def lambda_handler(event, context):
+    try:
+        return _handle_request(event, context)
+    except Exception as exc:
+        print(f"Unhandled error: {exc}")
+        return response(500, {"error": "Internal server error", "detail": str(exc)})
