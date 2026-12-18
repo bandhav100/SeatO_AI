@@ -49,7 +49,7 @@ const EMPTY_STATE: StateResponse = {
 export default function App() {
   const apiConfig = useMemo(() => getApiConfigSummary(), []);
   const [state, setState] = useState<StateResponse>(EMPTY_STATE);
-  const [selectedTableId, setSelectedTableId] = useState<string | null>('T03');
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [hoveredTableId, setHoveredTableId] = useState<string | null>(null);
   const [highlightedGuestId, setHighlightedGuestId] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -98,7 +98,7 @@ export default function App() {
       }
       setExecution({
         status: 'RUNNING',
-        current_state: options?.isReset ? 'ResetState' : 'ValidateConstraints',
+        current_state: 'Starting...',
       });
 
       let sawDiagnoseStep = false;
@@ -149,11 +149,10 @@ export default function App() {
 
         if (options?.selectTableId !== undefined) {
           const targetId =
-            options.selectTableId &&
-            normalizedState.tables.some((t) => t.table_id === options.selectTableId)
-              ? options.selectTableId
-              : options.selectTableId === null
-                ? null
+            !plan || options.selectTableId === null
+              ? null
+              : normalizedState.tables.some((t) => t.table_id === options.selectTableId)
+                ? options.selectTableId
                 : (normalizedState.tables[0]?.table_id ?? null);
           setSelectedTableId(targetId);
           setHighlightedGuestId(null);
@@ -189,11 +188,12 @@ export default function App() {
     fetchState({ signal: controller.signal })
       .then((initialState) => {
         setState(initialState);
-        const defaultTableId =
-          initialState.active_plan?.conflicts?.[0]?.table_ids?.[0] ??
-          (initialState.tables.some((t) => t.table_id === 'T03')
-            ? 'T03'
-            : (initialState.tables[0]?.table_id ?? null));
+        const defaultTableId = initialState.active_plan
+          ? (initialState.active_plan.conflicts?.[0]?.table_ids?.[0] ??
+            (initialState.tables.some((t) => t.table_id === 'T03')
+              ? 'T03'
+              : (initialState.tables[0]?.table_id ?? null)))
+          : null;
         setSelectedTableId(defaultTableId);
         if (initialState.active_plan) {
           const isConflict =
@@ -268,7 +268,7 @@ export default function App() {
     setDiagnoseRan(false);
     setRuleToggles(DEFAULT_RULE_TOGGLES);
     void executeWorkflow((opts) => resetDemo(opts), {
-      selectTableId: 'T03',
+      selectTableId: null,
       isReset: true,
     });
   };
@@ -305,7 +305,14 @@ export default function App() {
   );
 
   const handleToggleDrawer = useCallback(() => {
-    setIsDrawerOpen((prev) => !prev);
+    setIsDrawerOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setSelectedTableId(null);
+        setHighlightedGuestId(null);
+      }
+      return next;
+    });
   }, []);
 
   const handleReSolveWithRules = () => {
