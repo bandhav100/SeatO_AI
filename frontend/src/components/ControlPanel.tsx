@@ -65,9 +65,37 @@ function ShieldAlertIcon() {
 
 function StepCheckIcon() {
   return (
-    <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
       <path
         d="M3 7.2L5.7 9.9L11 4.4"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ChevronRightIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M6 3.5L10.5 8L6 12.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function PipelineCheckIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <path
+        d="M2.5 6.2L5 8.7L9.5 3.6"
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
@@ -154,7 +182,7 @@ function buildNarrativeText(
         0,
         ((comp.naive_moved_count - movedCount) / comp.naive_moved_count) * 100
       ).toFixed(1);
-      return `Added Table 41 overflow bay and seated ${confirmedGuests} guests moving only ${movedCount} guest${movedCount === 1 ? '' : 's'} — ${reductionPct}% fewer disruptions than a naïve reshuffle (${comp.naive_moved_count}).`;
+      return `Added overflow bay and seated ${confirmedGuests} guests moving only ${movedCount} guest${movedCount === 1 ? '' : 's'} — ${reductionPct}% fewer disruptions than a naïve reshuffle (${comp.naive_moved_count}).`;
     }
     return `Re-solved late RSVPs across ${tableCount} tables in ${formattedTime} — only ${movedCount} guest${movedCount === 1 ? '' : 's'} relocated (${plan.hard_violations} hard violations).`;
   }
@@ -183,10 +211,13 @@ export function ControlPanel({
     (activeMode === 'rsvp' || activeMode === 'impossible' || activeMode === 'relax');
   const step2Done =
     plan !== null && (activeMode === 'impossible' || activeMode === 'relax');
+  const step3Resolved =
+    plan !== null && activeMode === 'relax' && plan.status !== 'INFEASIBLE' && plan.status !== 'UNKNOWN';
 
   const step1Active = activeMode === 'initial';
   const step2Active = activeMode === 'rsvp';
   const step3Active = activeMode === 'impossible' || activeMode === 'relax';
+  const isConflictState = plan?.status === 'INFEASIBLE' || plan?.status === 'UNKNOWN';
 
   const narrative = buildNarrativeText(
     plan,
@@ -201,6 +232,7 @@ export function ControlPanel({
   // Compute ASL pipeline trace stage states
   const currentStageIdx = isSolving ? resolvePipelineStageIndex(execution.current_state) : -1;
   const hasCompletedRun = !isSolving && (plan !== null || execution.status === 'SUCCEEDED');
+  const diffSkipped = diagnoseRan || isConflictState;
 
   const stages: Array<{ id: PipelineStageId; label: string; asl: string; status: PipelineStageStatus }> =
     [
@@ -257,7 +289,9 @@ export function ControlPanel({
             ? 'active'
             : 'idle'
           : hasCompletedRun
-            ? 'done'
+            ? diffSkipped
+              ? 'skipped'
+              : 'done'
             : 'idle',
       },
     ];
@@ -269,7 +303,7 @@ export function ControlPanel({
     >
       {demoMode ? (
         <>
-          {/* Centered 3-Step Horizontal Stepper */}
+          {/* Centered 3-Step Horizontal Stepper with Top-Edge Floating Pill */}
           <div className="stepper-row">
             <div className="stepper-track" role="group" aria-label="3-Step Guided Seating Workflow">
               <button
@@ -280,6 +314,11 @@ export function ControlPanel({
                 onClick={onSolveInitial}
                 disabled={isSolving}
               >
+                {step1Active && (
+                  <span className="step-floating-pill step-floating-pill--amber">
+                    CURRENT STEP
+                  </span>
+                )}
                 <span className="step-card__icon">
                   {step1Done ? <StepCheckIcon /> : <GridSeatingIcon />}
                 </span>
@@ -287,11 +326,10 @@ export function ControlPanel({
                   <span className="step-card__title">1. Initial Seating (400 Guests)</span>
                   <span className="step-card__meta">Baseline CP-SAT solve</span>
                 </span>
-                {step1Active && <span className="step-badge step-badge--amber">Current Step</span>}
               </button>
 
               <span className="stepper-arrow" aria-hidden="true">
-                →
+                <ChevronRightIcon />
               </span>
 
               <button
@@ -302,6 +340,11 @@ export function ControlPanel({
                 onClick={onRsvpChaos}
                 disabled={isSolving}
               >
+                {step2Active && (
+                  <span className="step-floating-pill step-floating-pill--amber">
+                    CURRENT STEP
+                  </span>
+                )}
                 <span className="step-card__icon">
                   {step2Done ? <StepCheckIcon /> : <UserPlusIcon />}
                 </span>
@@ -309,68 +352,75 @@ export function ControlPanel({
                   <span className="step-card__title">2. Late RSVPs (+6 Guests)</span>
                   <span className="step-card__meta">Overflow Table 41 · Minimal Moves</span>
                 </span>
-                {step2Active && <span className="step-badge step-badge--amber">Current Step</span>}
               </button>
 
               <span className="stepper-arrow" aria-hidden="true">
-                →
+                <ChevronRightIcon />
               </span>
 
               <button
                 type="button"
                 className={`step-card step-card--conflict ${
-                  step3Active ? (plan?.status === 'INFEASIBLE' ? 'is-conflict' : 'is-relaxed') : ''
+                  step3Active ? (isConflictState ? 'is-conflict' : 'is-relaxed') : ''
                 }`}
                 onClick={onForceImpossible}
                 disabled={isSolving}
               >
+                {step3Active && (
+                  <span
+                    className={`step-floating-pill ${
+                      isConflictState ? 'step-floating-pill--crimson' : 'step-floating-pill--emerald'
+                    }`}
+                  >
+                    {isConflictState ? 'CURRENT STEP' : 'RESOLVED'}
+                  </span>
+                )}
                 <span className="step-card__icon">
-                  <ShieldAlertIcon />
+                  {step3Resolved ? <StepCheckIcon /> : <ShieldAlertIcon />}
                 </span>
                 <span className="step-card__body">
                   <span className="step-card__title">3. Break a Rule (Conflict AI)</span>
                   <span className="step-card__meta">MUS Diagnosis · 1-Click Relax</span>
                 </span>
-                {step3Active && (
-                  <span
-                    className={`step-badge ${
-                      plan?.status === 'INFEASIBLE' ? 'step-badge--crimson' : 'step-badge--emerald'
-                    }`}
-                  >
-                    {plan?.status === 'INFEASIBLE' ? 'Current Step' : 'Resolved'}
-                  </span>
-                )}
               </button>
             </div>
           </div>
 
-          {/* Narrative Banner + Compact ASL Pipeline Trace */}
-          <div className="workflow-meta-row">
-            <p
-              className={`narrative-banner ${
-                plan?.status === 'INFEASIBLE' ? 'is-conflict' : ''
-              }`}
+          {/* Warm-Cream Summary Callout Strip above Horizontal Dot/Check Pipeline */}
+          <div className="workflow-summary-stack">
+            <div
+              className={`narrative-callout ${isConflictState ? 'is-conflict' : ''}`}
             >
-              {narrative}
-            </p>
+              <span className="narrative-callout__dot" aria-hidden="true" />
+              <p className="narrative-banner">{narrative}</p>
+            </div>
 
             <div className="pipeline-trace" aria-label="AWS Step Functions ASL Pipeline Trace">
-              {stages.map((stage, idx) => (
-                <span key={stage.id} className="pipeline-trace__item">
-                  {idx > 0 && (
-                    <span className="pipeline-trace__sep" aria-hidden="true">
-                      →
+              {stages.map((stage, idx) => {
+                const isDoneStage = stage.status === 'done' || stage.status === 'diag-done';
+                return (
+                  <span key={stage.id} className="pipeline-trace__item">
+                    {idx > 0 && (
+                      <span className="pipeline-trace__sep" aria-hidden="true">
+                        <ChevronRightIcon />
+                      </span>
+                    )}
+                    <span
+                      className={`pipeline-node pipeline-node--${stage.status}`}
+                      title={`ASL State: ${stage.asl}`}
+                    >
+                      {isDoneStage ? (
+                        <span className="pipeline-node__check" aria-hidden="true">
+                          <PipelineCheckIcon />
+                        </span>
+                      ) : (
+                        <span className="pipeline-node__dot" aria-hidden="true" />
+                      )}
+                      <span>{stage.label}</span>
                     </span>
-                  )}
-                  <span
-                    className={`pipeline-node pipeline-node--${stage.status}`}
-                    title={`ASL State: ${stage.asl}`}
-                  >
-                    <span className="pipeline-node__dot" aria-hidden="true" />
-                    <span>{stage.label}</span>
                   </span>
-                </span>
-              ))}
+                );
+              })}
             </div>
           </div>
         </>
@@ -387,9 +437,7 @@ export function ControlPanel({
           </button>
 
           <p
-            className={`narrative-banner ${
-              plan?.status === 'INFEASIBLE' ? 'is-conflict' : ''
-            }`}
+            className={`narrative-banner ${isConflictState ? 'is-conflict' : ''}`}
           >
             {narrative}
           </p>

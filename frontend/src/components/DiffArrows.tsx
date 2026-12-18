@@ -41,8 +41,10 @@ export function DiffArrows({
     const allPoints: Array<{ x: number; y: number }> = [];
     for (const t of tables) {
       const pos = getTableDisplayCoords(t);
-      displayById.set(t.table_id, pos);
-      allPoints.push(pos);
+      if (Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        displayById.set(t.table_id, pos);
+        allPoints.push(pos);
+      }
     }
 
     // Group moves sharing the same (from_table -> to_table) corridor cleanly
@@ -142,7 +144,7 @@ export function DiffArrows({
           refY="4.5"
           orient="auto"
         >
-          <polygon points="0 0, 12 4.5, 0 9" fill="#B45309" />
+          <polygon points="0 0, 12 4.5, 0 9" fill="#B46216" />
         </marker>
         <marker
           id="diff-arrowhead-active"
@@ -152,7 +154,7 @@ export function DiffArrows({
           refY="5"
           orient="auto"
         >
-          <polygon points="0 0, 13 5, 0 10" fill="#92400E" />
+          <polygon points="0 0, 13 5, 0 10" fill="#7C3F0A" />
         </marker>
       </defs>
 
@@ -161,10 +163,10 @@ export function DiffArrows({
           activeArrow?.moved.from_table === arrow.primary.from_table &&
           activeArrow?.moved.to_table === arrow.primary.to_table;
         const count = arrow.guestsOnRoute.length;
-        const pillText = `Relocated (${count} ${count === 1 ? 'Guest' : 'Guests'})`;
+        const guestIdLabel = count === 1 ? ` · ${arrow.primary.guest_id}` : '';
         const routeSubtext = `${arrow.primary.from_table} → ${arrow.primary.to_table}`;
-        const fullLabel = `${pillText} · ${routeSubtext}`;
-        const pillWidth = Math.max(206, fullLabel.length * 7.8 + 32);
+        const fullLabel = `Relocated (${count})${guestIdLabel} · ${routeSubtext}`;
+        const pillWidth = Math.max(212, fullLabel.length * 7.5 + 30);
 
         const info: ActiveArrowInfo = {
           moved: arrow.primary,
@@ -196,56 +198,56 @@ export function DiffArrows({
             {/* Wide invisible hit area */}
             <path d={arrow.pathD} fill="none" stroke="transparent" strokeWidth={32} />
 
-            {/* Soft warm amber glow under-stroke */}
+            {/* Soft warm gold glow under-stroke */}
             <path
               d={arrow.pathD}
               fill="none"
-              stroke={isActive ? 'rgba(180, 83, 9, 0.32)' : 'rgba(245, 158, 11, 0.28)'}
+              stroke={isActive ? 'rgba(180, 98, 22, 0.34)' : 'rgba(217, 130, 43, 0.28)'}
               strokeWidth={isActive ? 12 : 9}
               strokeLinecap="round"
             />
 
-            {/* Crisp white outline for clarity over zone lines */}
+            {/* Crisp ivory halo for legibility over zone lines */}
             <path
               d={arrow.pathD}
               fill="none"
-              stroke="#FFFFFF"
+              stroke="#FFFDF9"
               strokeWidth={isActive ? 6.5 : 5.5}
               strokeLinecap="round"
-              opacity={0.92}
+              opacity={0.94}
             />
 
-            {/* Smooth curved amber SVG arc */}
+            {/* Smooth curved warm-amber Bezier arc */}
             <path
               d={arrow.pathD}
               className="diff-arrow-path"
               fill="none"
-              stroke={isActive ? '#92400E' : '#D97706'}
+              stroke={isActive ? '#7C3F0A' : '#D9822B'}
               strokeWidth={isActive ? 4 : 3.2}
               strokeDasharray="9 5"
               strokeLinecap="round"
               markerEnd={isActive ? 'url(#diff-arrowhead-active)' : 'url(#diff-arrowhead)'}
             />
 
-            {/* Relocated (N Guest) Pill */}
+            {/* Rounded Ivory Relocated Pill */}
             <g transform={`translate(${arrow.pillX.toFixed(1)}, ${arrow.pillY.toFixed(1)})`}>
               <rect
                 x={-pillWidth / 2}
-                y={-17}
+                y={-15.5}
                 width={pillWidth}
-                height={34}
-                rx={17}
-                fill={isActive ? '#92400E' : '#FFFBEB'}
-                stroke={isActive ? '#78350F' : '#D97706'}
-                strokeWidth={2}
+                height={31}
+                rx={15.5}
+                fill={isActive ? '#8C480E' : '#FFFDF9'}
+                stroke={isActive ? '#6C3608' : '#D9822B'}
+                strokeWidth={1.8}
               />
               <text
                 x={0}
-                y={4.5}
+                y={4.2}
                 textAnchor="middle"
-                fontSize={13}
+                fontSize={12.5}
                 fontWeight={800}
-                fill={isActive ? '#FFFFFF' : '#92400E'}
+                fill={isActive ? '#FFFDF9' : '#7C3F0A'}
               >
                 {fullLabel}
               </text>

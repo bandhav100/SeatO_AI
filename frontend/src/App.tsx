@@ -49,7 +49,7 @@ const EMPTY_STATE: StateResponse = {
 export default function App() {
   const apiConfig = useMemo(() => getApiConfigSummary(), []);
   const [state, setState] = useState<StateResponse>(EMPTY_STATE);
-  const [selectedTableId, setSelectedTableId] = useState<string | null>('T03');
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [hoveredTableId, setHoveredTableId] = useState<string | null>(null);
   const [highlightedGuestId, setHighlightedGuestId] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -118,7 +118,7 @@ export default function App() {
       }
       setExecution({
         status: 'RUNNING',
-        current_state: options?.isReset ? 'ResetState' : 'ValidateConstraints',
+        current_state: options?.isReset ? 'ResetState' : 'Starting...',
       });
 
       let sawDiagnoseStep = false;
@@ -168,11 +168,13 @@ export default function App() {
         }
 
         if (options?.selectTableId !== undefined) {
+          const allowAutoSelect = Boolean(plan) || options.selectTableId === null;
           const targetId =
+            allowAutoSelect &&
             options.selectTableId &&
             normalizedState.tables.some((t) => t.table_id === options.selectTableId)
               ? options.selectTableId
-              : options.selectTableId === null
+              : options.selectTableId === null || !plan
                 ? null
                 : (normalizedState.tables[0]?.table_id ?? null);
           setSelectedTableId(targetId);
@@ -210,10 +212,12 @@ export default function App() {
       .then((initialState) => {
         setState(initialState);
         const defaultTableId =
-          initialState.active_plan?.conflicts?.[0]?.table_ids?.[0] ??
-          (initialState.tables.some((t) => t.table_id === 'T03')
-            ? 'T03'
-            : (initialState.tables[0]?.table_id ?? null));
+          initialState.active_plan === null
+            ? null
+            : (initialState.active_plan.conflicts?.[0]?.table_ids?.[0] ??
+              (initialState.tables.some((t) => t.table_id === 'T03')
+                ? 'T03'
+                : (initialState.tables[0]?.table_id ?? null)));
         setSelectedTableId(defaultTableId);
         if (initialState.active_plan) {
           const isConflict =
@@ -312,6 +316,13 @@ export default function App() {
     setHighlightedGuestId(null);
     if (tableId !== null) {
       setIsDrawerOpen(false);
+      if (typeof window !== 'undefined' && window.innerWidth <= 1023) {
+        window.requestAnimationFrame(() => {
+          document
+            .querySelector('.inspector-panel')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
     }
   }, []);
 
@@ -325,6 +336,8 @@ export default function App() {
   );
 
   const handleToggleDrawer = useCallback(() => {
+    setSelectedTableId(null);
+    setHighlightedGuestId(null);
     setIsDrawerOpen((prev) => !prev);
   }, []);
 

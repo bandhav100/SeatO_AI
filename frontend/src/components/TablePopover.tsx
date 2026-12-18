@@ -88,6 +88,17 @@ function LockIcon({ locked }: { locked: boolean }) {
   );
 }
 
+function PinBadgeIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M5.5 2.5H10.5L9.8 6.5L12 8.5V9.8H8.6V13.8L8 14.5L7.4 13.8V9.8H4V8.5L6.2 6.5L5.5 2.5Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 export function TablePopover({
   table,
   tables,
@@ -120,10 +131,10 @@ export function TablePopover({
     }
   }, [highlightedGuestId, table?.table_id]);
 
-  // Global "/" shortcut focuses the inspector guest search
+  // Global "/" or "." shortcut focuses the inspector guest search
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if ((e.key === '/' || e.key === '.') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const target = e.target as HTMLElement | null;
         const isEditable =
           target instanceof HTMLInputElement ||
@@ -240,6 +251,13 @@ export function TablePopover({
               aria-label="Search or filter guests"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setSearchQuery('');
+                  e.currentTarget.blur();
+                }
+              }}
             />
             {searchQuery ? (
               <button
@@ -286,7 +304,10 @@ export function TablePopover({
                     {wheelchairUsed}/{table.wheelchair_slots} WC
                   </span>
                   {lockedCount > 0 && (
-                    <span className="meta-stat">{lockedCount} locked</span>
+                    <span className="inspector-pin-badge" title={`${lockedCount} guest(s) pinned here`}>
+                      <PinBadgeIcon />
+                      <span>{lockedCount} Locked</span>
+                    </span>
                   )}
                 </div>
               </div>
@@ -365,7 +386,9 @@ export function TablePopover({
 
                           <div className="guest-card__main">
                             <div className="guest-card__title-line">
-                              <span className="guest-card__name">{guest.name}</span>
+                              <span className="guest-card__name" title={guest.name}>
+                                {guest.name}
+                              </span>
                               <span className="guest-card__id">{guest.guest_id}</span>
                             </div>
 
@@ -375,11 +398,11 @@ export function TablePopover({
                               </span>
 
                               {guest.wheelchair && (
-                                <span className="tag-pill tag-pill--wc">Wheelchair</span>
+                                <span className="micro-badge micro-badge--wc">Wheelchair</span>
                               )}
 
                               {guest.is_elder && (
-                                <span className="tag-pill tag-pill--elder">Elder</span>
+                                <span className="micro-badge micro-badge--elder">Elder</span>
                               )}
 
                               {guest.prefer_warm && (
@@ -387,7 +410,7 @@ export function TablePopover({
                               )}
 
                               {isLockedHere && (
-                                <span className="tag-pill tag-pill--locked">Locked</span>
+                                <span className="tag-pill tag-pill--locked">Stable · Locked</span>
                               )}
 
                               {movedEntry?.from_table && (
@@ -501,13 +524,13 @@ export function TablePopover({
               <div className="comparison-bar-row">
                 <div className="comparison-bar-row__meta">
                   <span className="comparison-bar-row__label">Naïve Reshuffle</span>
-                  <span className="comparison-bar-row__count comparison-bar-row__count--red">
+                  <span className="comparison-bar-row__count comparison-bar-row__count--coral">
                     {naiveMoved} moved
                   </span>
                 </div>
                 <div className="comparison-bar-track">
                   <div
-                    className="comparison-bar-fill comparison-bar-fill--red"
+                    className="comparison-bar-fill comparison-bar-fill--coral"
                     style={{ width: `${naiveBarPct}%` }}
                   />
                 </div>
@@ -531,7 +554,7 @@ export function TablePopover({
 
             <p className="why-better-card__footnote">
               Solved in {(solveMs / 1000).toFixed(2)}s vs. naïve{' '}
-              {(naiveComparison.naive_solve_ms / 1000).toFixed(2)}s with 0 unnecessary churn.
+              {(naiveComparison.naive_solve_ms / 1000).toFixed(2)}s with minimal guest churn.
             </p>
           </section>
         )}
