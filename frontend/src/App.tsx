@@ -92,7 +92,7 @@ export default function App() {
       setErrorMessage(null);
       setExecution({
         status: 'RUNNING',
-        current_state: 'Starting…',
+        current_state: 'Starting...',
       });
 
       try {
@@ -178,6 +178,18 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest('.guest-search')) return;
+      setIsDrawerOpen(false);
+      setSelectedTableId(null);
+      setHighlightedGuestId(null);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, []);
+
   const handleSolveInitial = () => {
     void executeWorkflow((opts) => solveInitialPlan(opts), { selectTableId: null });
   };
@@ -211,6 +223,7 @@ export default function App() {
   };
 
   const handleToggleRule = (key: keyof ManualRuleToggles) => {
+    if (!apiConfig.useMock) return;
     setRuleToggles((prev) => ({
       ...prev,
       [key]: !prev[key],
@@ -246,10 +259,12 @@ export default function App() {
   }, []);
 
   const handleReSolveWithRules = () => {
+    if (!apiConfig.useMock) return;
     void executeWorkflow((opts) => reSolveWithRules(state, ruleToggles, opts));
   };
 
   const handleToggleLock = (guestId: string, tableId: string) => {
+    if (!apiConfig.useMock) return;
     setState((prev) => {
       const nextGuests = prev.guests.map((g) => {
         if (g.guest_id !== guestId) return g;
@@ -286,6 +301,7 @@ export default function App() {
 
   const handleFreeSeat = useCallback(
     (guestId: string, tableId: string) => {
+      if (!apiConfig.useMock) return;
       setHighlightedGuestId((prev) => (prev === guestId ? null : prev));
       setState((prev) => {
         const nextGuests = prev.guests.map((g) =>
@@ -330,7 +346,7 @@ export default function App() {
 
       showStatusToast(`Seat freed at ${tableId} — 0 other guests moved`);
     },
-    [ruleToggles, showStatusToast]
+    [apiConfig.useMock, ruleToggles, showStatusToast]
   );
 
   const plan = state.active_plan;
@@ -452,6 +468,7 @@ export default function App() {
 
         <TablePopover
           table={activePopoverTable}
+          useMock={apiConfig.useMock}
           guests={activePopoverGuests}
           moved={moved}
           relaxedRules={state.meta.relaxed_rules}
@@ -466,6 +483,7 @@ export default function App() {
 
         <RuleDrawer
           isOpen={isDrawerOpen}
+          useMock={apiConfig.useMock}
           tables={state.tables}
           guests={state.guests}
           assignments={assignments}

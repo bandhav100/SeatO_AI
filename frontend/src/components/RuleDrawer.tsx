@@ -11,6 +11,7 @@ import type {
 
 interface RuleDrawerProps {
   isOpen: boolean;
+  useMock: boolean;
   tables: Table[];
   guests: Guest[];
   assignments: Record<string, string>;
@@ -25,6 +26,7 @@ interface RuleDrawerProps {
 
 export function RuleDrawer({
   isOpen,
+  useMock,
   tables,
   guests,
   assignments,
@@ -81,6 +83,7 @@ export function RuleDrawer({
   };
 
   const handleParseNl = async () => {
+    if (!useMock) return;
     const trimmed = nlText.trim();
     if (!trimmed) return;
     setNlLoading(true);
@@ -100,7 +103,11 @@ export function RuleDrawer({
       <div className="rule-drawer__header">
         <div>
           <h2 className="rule-drawer__title">Guest &amp; Rule Drawer</h2>
-          <p className="rule-drawer__subtitle">Add late RSVPs or toggle solver constraints</p>
+          <p className="rule-drawer__subtitle">
+            {useMock
+              ? 'Add late RSVPs or toggle solver constraints'
+              : 'Add late RSVPs and re-solve seating'}
+          </p>
         </div>
         <button
           type="button"
@@ -180,7 +187,7 @@ export function RuleDrawer({
                   onChange={(e) => setKeepApartId(e.target.value)}
                 >
                   <option value="">None</option>
-                  {guests.slice(0, 60).map((g) => (
+                  {guests.map((g) => (
                     <option key={g.guest_id} value={g.guest_id}>
                       {g.guest_id} {g.name} ({assignments[g.guest_id] ?? 'Unseated'})
                     </option>
@@ -230,94 +237,102 @@ export function RuleDrawer({
           </form>
         </section>
 
-        {/* Section 2: Manual Rule Toggles */}
-        <section className="drawer-section">
-          <h3 className="drawer-section__heading">Manual Rule Toggles</h3>
-          <div className="toggle-list">
-            {(
-              [
-                ['enforce_keep_apart', 'Enforce Keep-Apart Pairs (Hard)'],
-                ['enforce_wheelchair_slots', 'Enforce Table Wheelchair Slots'],
-                ['enforce_elder_no_draught', 'Keep Elders Out of Draught Zone'],
-                ['prefer_warm_for_elders', 'Prefer Warm Zone for Elders'],
-                ['stability_penalty_enabled', 'Stability Penalty (Minimize Moves)'],
-              ] as Array<[keyof ManualRuleToggles, string]>
-            ).map(([key, label]) => (
-              <label key={key} className="toggle-row">
-                <span>{label}</span>
-                <input
-                  type="checkbox"
-                  checked={ruleToggles[key]}
-                  onChange={() => onToggleRule(key)}
-                />
-              </label>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="btn btn--secondary btn--full"
-            onClick={onReSolveWithRules}
-            disabled={isSolving}
-          >
-            Re-Solve with Updated Rules
-          </button>
+        {/* Section 2: Manual Rule Toggles (mock mode only — live mode uses POST /rsvp & POST /relax) */}
+        {(useMock || relaxedRules.length > 0) && (
+          <section className="drawer-section">
+            {useMock && (
+              <>
+                <h3 className="drawer-section__heading">Manual Rule Toggles</h3>
+                <div className="toggle-list">
+                  {(
+                    [
+                      ['enforce_keep_apart', 'Enforce Keep-Apart Pairs (Hard)'],
+                      ['enforce_wheelchair_slots', 'Enforce Table Wheelchair Slots'],
+                      ['enforce_elder_no_draught', 'Keep Elders Out of Draught Zone'],
+                      ['prefer_warm_for_elders', 'Prefer Warm Zone for Elders'],
+                      ['stability_penalty_enabled', 'Stability Penalty (Minimize Moves)'],
+                    ] as Array<[keyof ManualRuleToggles, string]>
+                  ).map(([key, label]) => (
+                    <label key={key} className="toggle-row">
+                      <span>{label}</span>
+                      <input
+                        type="checkbox"
+                        checked={ruleToggles[key]}
+                        onChange={() => onToggleRule(key)}
+                      />
+                    </label>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--full"
+                  onClick={onReSolveWithRules}
+                  disabled={isSolving}
+                >
+                  Re-Solve with Updated Rules
+                </button>
+              </>
+            )}
 
-          {relaxedRules.length > 0 && (
-            <div className="relaxed-rules-box">
-              <span className="relaxed-rules-box__title">Active Relaxations (META#ACTIVE):</span>
-              <div className="relaxed-rules-box__chips">
-                {relaxedRules.map((rule) => (
-                  <code key={rule} className="relaxed-rule-chip">
-                    {rule}
-                  </code>
-                ))}
+            {relaxedRules.length > 0 && (
+              <div className="relaxed-rules-box">
+                <span className="relaxed-rules-box__title">Active Relaxations (META#ACTIVE):</span>
+                <div className="relaxed-rules-box__chips">
+                  {relaxedRules.map((rule) => (
+                    <code key={rule} className="relaxed-rule-chip">
+                      {rule}
+                    </code>
+                  ))}
+                </div>
               </div>
+            )}
+          </section>
+        )}
+
+        {/* Section 3: Stretch Bedrock NL Rule Parser (mock mode only) */}
+        {useMock && (
+          <section className="drawer-section">
+            <div className="drawer-section__header-row">
+              <h3 className="drawer-section__heading">Bedrock NL Rule Parser</h3>
+              <span className="optional-tag">Stretch</span>
             </div>
-          )}
-        </section>
+            <textarea
+              className="field-textarea"
+              rows={2}
+              placeholder='e.g. "Keep elder guests in Warm Zone away from Garden Door"'
+              value={nlText}
+              onChange={(e) => setNlText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn--outline btn--full"
+              onClick={handleParseNl}
+              disabled={nlLoading || !nlText.trim()}
+            >
+              {nlLoading ? 'Parsing Rule…' : 'Parse Natural Language Rule'}
+            </button>
 
-        {/* Section 3: Stretch Bedrock NL Rule Parser */}
-        <section className="drawer-section">
-          <div className="drawer-section__header-row">
-            <h3 className="drawer-section__heading">Bedrock NL Rule Parser</h3>
-            <span className="optional-tag">Stretch</span>
-          </div>
-          <textarea
-            className="field-textarea"
-            rows={2}
-            placeholder='e.g. "Keep elder guests in Warm Zone away from Garden Door"'
-            value={nlText}
-            onChange={(e) => setNlText(e.target.value)}
-          />
-          <button
-            type="button"
-            className="btn btn--outline btn--full"
-            onClick={handleParseNl}
-            disabled={nlLoading || !nlText.trim()}
-          >
-            {nlLoading ? 'Parsing Rule…' : 'Parse Natural Language Rule'}
-          </button>
+            {nlError && <p className="nl-error">{nlError}</p>}
 
-          {nlError && <p className="nl-error">{nlError}</p>}
-
-          {nlResult && (
-            <div className="nl-preview">
-              <div className="nl-preview__meta">
-                <span>
-                  {nlResult.requires_approval ? 'Requires Organizer Approval' : 'Approved'}
-                </span>
-                <span>{nlResult.proposed_updates.length} update(s)</span>
+            {nlResult && (
+              <div className="nl-preview">
+                <div className="nl-preview__meta">
+                  <span>
+                    {nlResult.requires_approval ? 'Requires Organizer Approval' : 'Approved'}
+                  </span>
+                  <span>{nlResult.proposed_updates.length} update(s)</span>
+                </div>
+                <p className="nl-preview__summary">{nlResult.raw_text}</p>
+                <code className="nl-preview__json">
+                  {JSON.stringify(nlResult.proposed_updates)}
+                </code>
+                {nlResult.warnings.length > 0 && (
+                  <p className="nl-preview__warning">{nlResult.warnings[0]}</p>
+                )}
               </div>
-              <p className="nl-preview__summary">{nlResult.raw_text}</p>
-              <code className="nl-preview__json">
-                {JSON.stringify(nlResult.proposed_updates)}
-              </code>
-              {nlResult.warnings.length > 0 && (
-                <p className="nl-preview__warning">{nlResult.warnings[0]}</p>
-              )}
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        )}
       </div>
     </aside>
   );

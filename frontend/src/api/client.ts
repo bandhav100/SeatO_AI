@@ -1,6 +1,3 @@
-import mockConflictRaw from '../../../shared/mock_conflict.json';
-import mockDiffRaw from '../../../shared/mock_diff_plan.json';
-import mockInitialRaw from '../../../shared/mock_initial_plan.json';
 import {
   type AsyncExecutionAccepted,
   type ExecutionResponse,
@@ -18,11 +15,11 @@ import { auditPlanSnapshot, seatManualGuestInMock } from '../utils/seating';
  * Default to local mock mode so the demo runs standalone without deployed AWS infra.
  * Set USE_MOCK = false and configure VITE_API_URL at build/runtime to connect to API Gateway.
  */
-// export const USE_MOCK = true;
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 export const EVENT_ID = import.meta.env.VITE_EVENT_ID || 'shaadi-2026';
 
 export const POLL_INTERVAL_MS = 750;
+export const POLL_TIMEOUT_MS = 90_000;
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 
@@ -32,15 +29,18 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-function cloneInitialState(): StateResponse {
+async function cloneInitialState(): Promise<StateResponse> {
+  const { default: mockInitialRaw } = await import('../../../shared/mock_initial_plan.json');
   return structuredClone(mockInitialRaw) as StateResponse;
 }
 
-function cloneDiffState(): StateResponse {
+async function cloneDiffState(): Promise<StateResponse> {
+  const { default: mockDiffRaw } = await import('../../../shared/mock_diff_plan.json');
   return structuredClone(mockDiffRaw) as StateResponse;
 }
 
-function cloneConflictPlan(): PlanSnapshot {
+async function cloneConflictPlan(): Promise<PlanSnapshot> {
+  const { default: mockConflictRaw } = await import('../../../shared/mock_conflict.json');
   return structuredClone(mockConflictRaw) as PlanSnapshot;
 }
 
@@ -51,7 +51,7 @@ function buildImpossibleVipGuests(eventId: string): Guest[] {
       guest_id: 'G407',
       name: 'Prakash Luthra (VIP)',
       family_id: 'F52',
-      family_name: 'Luthra-VIP',
+      family_name: 'Luthra',
       side: 'groom',
       is_elder: true,
       wheelchair: false,
@@ -67,7 +67,7 @@ function buildImpossibleVipGuests(eventId: string): Guest[] {
       guest_id: 'G408',
       name: 'Devendra Luthra (VIP)',
       family_id: 'F52',
-      family_name: 'Luthra-VIP',
+      family_name: 'Luthra',
       side: 'groom',
       is_elder: true,
       wheelchair: false,
@@ -121,7 +121,8 @@ async function simulateMockSteps(
 }
 
 /**
- * Polls GET /execution?arn=... every 750ms until the Step Functions workflow reaches a terminal state.
+ * Polls GET /execution?arn=... every 750ms until the Step Functions workflow reaches a terminal state
+ * or exceeds POLL_TIMEOUT_MS.
  */
 export async function pollExecution(
   arn: string,
@@ -129,8 +130,9 @@ export async function pollExecution(
   signal?: AbortSignal
 ): Promise<ExecutionResponse> {
   const baseUrl = assertApiConfigured();
+  const startMs = Date.now();
 
-  while (true) {
+  while (Date.now() - startMs <= POLL_TIMEOUT_MS) {
     if (signal?.aborted) {
       throw new DOMException('Polling aborted', 'AbortError');
     }
@@ -166,6 +168,10 @@ export async function pollExecution(
 
     await sleep(POLL_INTERVAL_MS, signal);
   }
+
+  throw new Error(
+    `Execution polling timed out after ${Math.round(POLL_TIMEOUT_MS / 1000)}s.`
+  );
 }
 
 async function postAsyncAndPoll(
@@ -247,7 +253,7 @@ export async function solveInitialPlan(options?: RequestOptions): Promise<StateR
   const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
-    const initialState = cloneInitialState();
+    const initialState = await cloneInitialState();
     const arn =
       initialState.active_plan?.execution_arn ??
       'arn:aws:states:ap-south-1:000000000000:execution:shaadi:mock-initial';
@@ -275,7 +281,7 @@ export async function triggerRsvpChaos(options?: RequestOptions): Promise<StateR
   const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
-    const diffState = cloneDiffState();
+    const diffState = await cloneDiffState();
     const arn =
       diffState.active_plan?.execution_arn ??
       'arn:aws:states:ap-south-1:000000000000:execution:shaadi:mock-rsvp';
@@ -311,8 +317,10 @@ export async function forceImpossibleConstraint(
   const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
-    const conflictPlan = cloneConflictPlan();
-    const diffBase = cloneDiffState();
+    const [conflictPlan, diffBase] = await Promise.all([
+      cloneConflictPlan(),
+      cloneDiffState(),
+    ]);
     const vipGuests = buildImpossibleVipGuests(eventId);
     const existingIds = new Set(diffBase.guests.map((g) => g.guest_id));
     const mergedGuests = [
@@ -360,7 +368,7 @@ export async function applyRelaxation(
   const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
-    const diffState = cloneDiffState();
+    const diffState = await cloneDiffState();
     const arn = `arn:aws:states:ap-south-1:000000000000:execution:shaadi:mock-relax-${Date.now()}`;
 
     await simulateMockSteps(
@@ -451,7 +459,7 @@ export async function resetDemo(options?: RequestOptions): Promise<StateResponse
   const eventId = options?.eventId ?? EVENT_ID;
 
   if (USE_MOCK) {
-    const initialState = cloneInitialState();
+    const initialState = await cloneInitialState();
     const arn =
       initialState.active_plan?.execution_arn ??
       'arn:aws:states:ap-south-1:000000000000:execution:shaadi:mock-reset';
@@ -501,7 +509,7 @@ export async function addGuestAndReSolve(
     currentState.guests.reduce((max, g) => {
       const n = Number.parseInt(g.guest_id.replace(/\D+/g, ''), 10);
       return Number.isFinite(n) && n > max ? n : max;
-    }, 400) + 1;
+    }, 900) + 1;
 
   const newGuest: Guest = {
     event_id: eventId,
@@ -530,7 +538,7 @@ export async function addGuestAndReSolve(
       options?.signal
     );
 
-    const basePlan = currentState.active_plan ?? cloneInitialState().active_plan!;
+    const basePlan = currentState.active_plan ?? (await cloneInitialState()).active_plan!;
     const { guests, plan } = seatManualGuestInMock(
       currentState.tables,
       currentState.guests,
@@ -580,7 +588,7 @@ export async function reSolveWithRules(
       options?.signal
     );
 
-    const basePlan = currentState.active_plan ?? cloneInitialState().active_plan!;
+    const basePlan = currentState.active_plan ?? (await cloneInitialState()).active_plan!;
     const audit = auditPlanSnapshot(
       currentState.tables,
       currentState.guests,
