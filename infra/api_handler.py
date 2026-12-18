@@ -132,9 +132,12 @@ def _handle_request(event, context):
                 venues_tbl.put_item(Item=_to_ddb({
                     "event_id": event_id,
                     "table_id": "T41",
-                    "name": "Table 41",
+                    "label": "Table 41 (Overflow)",
                     "capacity": 10,
                     "zone": "neutral",
+                    "wheelchair_slots": 2,
+                    "x": 920,
+                    "y": 520,
                     "is_base": False,
                 }))
         else:
